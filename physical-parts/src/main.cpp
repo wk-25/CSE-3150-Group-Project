@@ -4,28 +4,233 @@
 
 Adafruit_Fingerprint finger = Adafruit_Fingerprint(&Serial2);
 
-void setup() {
-    Serial.begin(115200);
-    delay(500);
-    Serial.println("\n\nESP32 Fingerprint + ArduinoJsonn Test");
+//TIME TO SCAN FINGERPRINT (10 sec)
+const unsigned long FINGER_TIMEOUT_MS = 10000;
+bool sensorFound = false;
 
-    finger.begin(57600);
+// JSONS
+void sendJson(JsonDocument& doc){
+    serializeJson(doc, Serial);
+    Serial.println();
+}
+
+void sendPrompt(const char* msg){
+    JsonDocument doc;
+    doc["event"] = "prompt";
+    doc["msg"] = msg;
+    sendJson(doc);
+}
+
+void SendError(const char* msg){
+    JsonDocument doc;
+    doc["event"] = "error";
+    doc["msg"] = msg;
+    sendJson(doc);
+}
+
+// EVENTS
+bool WaitForFinger(){
+    unsigned long start = millis();
+    while (millis() - start < FINGER_TIMEOUT_MS){
+        if (finger.getImage() == FINGERPRINT_OK){
+            return true;
+        }
+        delay(90);
+    }
+    return false;
+}
+
+bool WaitForFingerRemove(){
+    unsigned long start = millis();
+    while (millis() - start < FINGER_TIMEOUT_MS){
+        //Case for if no image read
+        if (finger.getImage() == FINGERPRINT_NOFINGER){
+            return true;
+        }
+        delay(90);
+    }
+    return false;
+}
+
+//MAKE SURE THE CAPACITY FOR MEMORY STORAGE HASNT BEEN MET
+bool isValidID(int id){
+    return id >= 1 && id <= finger.capacity;
+}
+
+// PROMPTS
+void addFinger(int id){
+    if(!isValidID(id)){
+        SendError("invalid id");
+        return;
+    }
+    //Cases with first finger addition
+    sendPrompt("Place Finger");
+    if (!WaitForFinger()){
+        SendError("timeout");
+        return;
+    }
+
+    if (finger.image2Tz(1) != FINGERPRINT_OK){
+        SendError("Image Sucks"); 
+        return;
+    }
+
+    sendPrompt("Remove Finger");
+    if (!WaitForFingerRemove()){
+        SendError("timeout");
+        return;
+    }
+    //Finger addition failure -> retry
+    sendPrompt("Place Finger Again");
+    if (!WaitForFinger()){
+        SendError("timeout");
+        return;
+    }
+    if (finger.image2Tz(1) != FINGERPRINT_OK){
+        SendError("Image Sucks"); 
+        return;
+    }
+    //Scan Test
+    if (finger.createModel() != FINGERPRINT_OK){
+        SendError("No match");
+        return;
+    }
+    //Failure to store fingerprint ID
+    if (finger.storeModel(id) != FINGERPRINT_OK){
+        SendError("Failure to Store");
+        return;
+    }
+    //SUCCESSFUL ADDITION JSON RETURN
+    JsonDocument doc;
+    doc["event"] = "create";
+    doc["id"] = id;
+    sendJson(doc);
+}
+
+void checkFinger(){
+
+    sendPrompt("Place Finger");
+    if (!WaitForFinger()){
+        SendError("timeout");
+        return;
+    }
+    if (finger.image2Tz(1) != FINGERPRINT_OK){
+        SendError("Image Sucks"); 
+        return;
+    }
+    //RESULTING "PIN"/ FINGERPRINT 
+    uint8_t result = finger.fingerSearch();
+
+    JsonDocument doc;
+    if (result == FINGERPRINT_OK){
+        doc["event"] = "matching print";
+        doc["id"] = finger.fingerID;
+        //CONFIDENCE THAT IT IS CORRECT
+        doc["confidence"] = finger.confidence;
+    }
+    else if (result == FINGERPRINT_NOTFOUND){
+        doc["event"] = "no match";
+    }
+    else{
+        doc["event"] = "error";
+        doc["msg"] = "failure";
+    }
+    sendJson(doc);
+}
+
+void deleteFinger(int id) {
+    //DELETE FUNCTION FOR MEMORY SPACE
+    if (!isValidID(id)){
+        SendError("invalid id");
+        return;
+    }
+    if (finger.deleteModel(id) != FINGERPRINT_OK){
+        SendError("Deletion Failure");
+        return;
+    }
+
+    JsonDocument doc;
+    doc["event"] = "deleted";
+    doc["id"] = id;
+    sendJson(doc);
+}
+
+void sendStatus(){
+    //STATUS SENT TO SQL TO TELL DB
+    JsonDocument doc;
+    doc["event"] = "status";
     if (finger.verifyPassword()){
-        Serial.println("Found fingerprint sensor!");
-    } else{
-        Serial.println("Did not find fingerprint sensor : (");
+        finger.getTemplateCount();
+        doc["sensor"] = "connected";
+        doc["stored"] = finger.templateCount;
+        doc["capacity"] = finger.capacity;
+    }
+    else{
+        doc["sensor"] = "not found";
+    }
+    doc["runtime_ms"] = millis();
+    sendJson(doc);
+}
+//Handles all the commands that are put in the JSON
+void Commands(String line){
+    JsonDocument doc;
+    if (deserializeJson(doc, line)){
+        SendError("invalid json");
+        return;
+    }
+
+    String cmd = doc["cmd"] | "";
+    int id = doc["id"] | 0;
+
+    if (cmd == "status"){
+        sendStatus();
+    }
+    else if (!sensorFound){
+        SendError("sensor not found");
+        return;
+    }
+    else if (cmd == "create"){
+        addFinger(id);
+    }
+    else if (cmd == "check"){
+        checkFinger();
+    }
+    else if (cmd == "del"){
+        deleteFinger(id);
+    }
+    else{
+        SendError("unknown");
     }
 }
 
-void loop() {
-    JsonDocument doc;
-    doc["device"] = "ESP32";
-    doc["sensor"] = "fingerprint_sensor";
-    doc["status"] = finger.verifyPassword() ? "connected" : "error";
-    doc["uptime_ms"] = millis();
-
-    serializeJson(doc, Serial);
-    Serial.println();
+//BASIC ARDUINO EXECUTION FUNCTIONS
+void setup() {
+    Serial.begin(115200);
     delay(500);
 
+    finger.begin(57600);
+    sensorFound = finger.verifyPassword();
+    if (sensorFound){
+        finger.getParameters();
+    }
+
+    JsonDocument doc;
+    doc["event"] = "ready";
+    if (sensorFound = "connected"){
+        doc["sensor"] = "connected";
+    }
+    else{
+        doc["sensor"] = "not found";
+    } 
+    sendJson(doc);
+}
+
+void loop() {
+    if (Serial.available()){
+        String line = Serial.readStringUntil('\n');
+        line.trim();
+        if (line.length() > 0){
+            Commands(line);
+        }
+    }
 }
