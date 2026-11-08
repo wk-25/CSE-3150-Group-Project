@@ -1,0 +1,33 @@
+## WHAT SHOULD BE SENT FROM SQL TO FINGERPRINT READER##
+{"cmd":"create","id":(RANDOM NUMBER ID)}
+{"cmd":"check"}
+{"cmd":"delete","id":(NUMBER ID)}
+{"cmd":"status"}
+
+## WHAT WILL BE SENT BACK FROM FINGERPRINT READER##
+    ##AT STARTUP##
+{"event":"ready","sensor":"connected"}
+{"event":"ready","sensor":"not found"}
+    ##SENT DURING CREATE AND CHECK##
+{"event":"prompt","Place Finger"}
+{"event":"prompt","msg":"Remove Finger"}
+{"event":"prompt","msg":"Place Finger Again"}
+    ##SUCCESSFUL EVENTS##
+{"event":"created","id":(NUMBER ID)}
+{"event":"checked","id":(NUMBER ID),"confidence":(% confidence)} 
+{"event":"No match"}
+{"event":"deleted","id":(NUMBER ID)}
+{"event":"status","sensor":"connected","stored":(NUM STORED),"capacity":(NUM AVAILABLE TO STORE),"runtime_ms":(TIME RUNNING)}
+{"event":"status","sensor":"not found","runtime_ms"(TIME)}
+
+    ##ERRORS##
+{"event":"error","msg":"   "}
+- "invalid json"
+- "unknown"
+- "sensor not found"
+- "invalid id"
+- "timeout"
+- "Image sucks"
+- "Failure to Store"
+- "failure"
+- "Deletion Failure"
