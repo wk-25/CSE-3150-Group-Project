@@ -2,7 +2,7 @@
 #include <ArduinoJson.h>
 #include <Adafruit_Fingerprint.h>
 
-Adafruit_Fingerprint finger = Adafruit_Fingerprint(&Serial2);
+Adafruit_Fingerprint finger = Adafruit_Fingerprint(&Serial0);
 
 //TIME TO SCAN FINGERPRINT (10 sec)
 const unsigned long FINGER_TIMEOUT_MS = 10000;
