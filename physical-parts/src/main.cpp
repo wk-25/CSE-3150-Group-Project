@@ -2,7 +2,7 @@
 #include <ArduinoJson.h>
 #include <Adafruit_Fingerprint.h>
 
-Adafruit_Fingerprint finger = Adafruit_Fingerprint(&Serial2);
+Adafruit_Fingerprint finger = Adafruit_Fingerprint(&Serial0);
 
 //TIME TO SCAN FINGERPRINT (10 sec)
 const unsigned long FINGER_TIMEOUT_MS = 10000;
@@ -35,7 +35,7 @@ bool WaitForFinger(){
         if (finger.getImage() == FINGERPRINT_OK){
             return true;
         }
-        delay(90);
+        delay(50);
     }
     return false;
 }
@@ -64,40 +64,38 @@ void addFinger(int id){
         return;
     }
     //Cases with first finger addition
-    sendPrompt("Place Finger");
+    sendPrompt("place finger");
     if (!WaitForFinger()){
         SendError("timeout");
         return;
     }
-
     if (finger.image2Tz(1) != FINGERPRINT_OK){
-        SendError("Image Sucks"); 
+        SendError("image sucks"); 
         return;
     }
-
-    sendPrompt("Remove Finger");
+    sendPrompt("remove finger");
     if (!WaitForFingerRemove()){
         SendError("timeout");
         return;
     }
     //Finger addition failure -> retry
-    sendPrompt("Place Finger Again");
+    sendPrompt("place finger again");
     if (!WaitForFinger()){
         SendError("timeout");
         return;
     }
-    if (finger.image2Tz(1) != FINGERPRINT_OK){
-        SendError("Image Sucks"); 
+    if (finger.image2Tz(2) != FINGERPRINT_OK){
+        SendError("image sucks"); 
         return;
     }
     //Scan Test
     if (finger.createModel() != FINGERPRINT_OK){
-        SendError("No match");
+        SendError("no match");
         return;
     }
     //Failure to store fingerprint ID
     if (finger.storeModel(id) != FINGERPRINT_OK){
-        SendError("Failure to Store");
+        SendError("failure to store");
         return;
     }
     //SUCCESSFUL ADDITION JSON RETURN
@@ -108,14 +106,13 @@ void addFinger(int id){
 }
 
 void checkFinger(){
-
-    sendPrompt("Place Finger");
+    sendPrompt("place finger");
     if (!WaitForFinger()){
         SendError("timeout");
         return;
     }
     if (finger.image2Tz(1) != FINGERPRINT_OK){
-        SendError("Image Sucks"); 
+        SendError("image sucks"); 
         return;
     }
     //RESULTING "PIN"/ FINGERPRINT 
@@ -145,7 +142,7 @@ void deleteFinger(int id) {
         return;
     }
     if (finger.deleteModel(id) != FINGERPRINT_OK){
-        SendError("Deletion Failure");
+        SendError("deletion failure");
         return;
     }
 
@@ -216,7 +213,7 @@ void setup() {
 
     JsonDocument doc;
     doc["event"] = "ready";
-    if (sensorFound = "connected"){
+    if (sensorFound){
         doc["sensor"] = "connected";
     }
     else{
@@ -224,13 +221,20 @@ void setup() {
     } 
     sendJson(doc);
 }
+String inputLine = "";
 
 void loop() {
-    if (Serial.available()){
-        String line = Serial.readStringUntil('\n');
-        line.trim();
-        if (line.length() > 0){
-            Commands(line);
+    while (Serial.available()){
+        char c = Serial.read();
+        if (c == '\n') {
+            inputLine.trim();
+            if (inputLine.length() > 0){
+                Commands(inputLine);
+            }
+            inputLine = "";
+        }
+        else {
+            inputLine += c;
         }
     }
 }
