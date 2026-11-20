@@ -1,22 +1,26 @@
 #pragma once
+#include <string>
 
-enum class Result {
+enum class LogInResult {
     Success,
-    PasswordError,
-    LogInError,
-    SystemError
+    PassTooShort,
+    PassCapLetterMiss,
+    PassSpecialCharMiss,
+    LogUserNotFound,
+    LogPassWrong,
+    LogAccountLocked,
+    SysKeyNotSet,
+    SysDatabaseError
 };
 
-Result checkLogin(const char* user, const char* pass){
-    return Result::LogInError;
-}
+LogInResult CheckLogin(const std::string& user, const std::string& pass, int& userid);
 
-Result checkPassword(const char* pass){
-    return Result::PasswordError;
-}
+LogInResult CheckPassword(const std::string& pass);
 
-Result checkSystem(){
-    return Result::SystemError;
-}  
+LogInResult OpenDB(const std::string& filename);
 
-//THIS IS INCOMPLETE AND PROBABLY WRONG. DO NOT REFERENCE THIS.
+LogInResult CloseDB();
+
+LogInResult CreateNewAccount(const std::string& user, const std::string& pass, int& userid);
+
+
