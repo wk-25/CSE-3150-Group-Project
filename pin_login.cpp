@@ -1,3 +1,5 @@
+//BTW IF U FORGET THIS IS THE OLD CPP FILE IM USING FOR REFERENCE, ITLL BE DELETED AFTER MY FILES R COMPLETE.
+
 #include <iostream>
 #include <string>
 #include <cctype>

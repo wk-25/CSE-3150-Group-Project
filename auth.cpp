@@ -21,7 +21,7 @@ LogInResult CheckPassword(const std::string& pass) {
     }
 
     int specials = 0;
-    for(char c : pass) if(!ispunct(c)) {
+    for(char c : pass) if(ispunct(c)) {
         specials++;
     }
     if(specials == 0) {
@@ -62,8 +62,3 @@ LogInResult Verify_Pass(const std::string& pass, const std::string& hash_pass){
     }
 }
 
-LogInResult OpenDB(const std::string& filename){
-    ifstream f(filename);
-    if(!f) return LogInResult::SysDatabaseError;
-    return LogInResult::Success;
-} //incomplete but going to bed
