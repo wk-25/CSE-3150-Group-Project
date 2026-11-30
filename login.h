@@ -11,7 +11,8 @@ enum class LogInResult {
     LogAccountLocked,
     SysKeyNotSet,
     SysDatabaseError,
-    SysPinHashFail
+    SysPinHashFail,
+    SysCryptoLibFail
 };
 
 LogInResult CheckLogin(const std::string& user, const std::string& pass, int& userid);
