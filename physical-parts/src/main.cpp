@@ -52,7 +52,7 @@ bool WaitForFingerRemove(){
     return false;
 }
 
-//MAKE SURE THE CAPACITY FOR MEMORY STORAGE HASNT BEEN MET
+//MAKES SURE THAT THE ID IS A REAL SLOT NUMBER
 bool isValidID(int id){
     return id >= 1 && id <= finger.capacity;
 }
@@ -61,6 +61,10 @@ bool isValidID(int id){
 void addFinger(int id){
     if(!isValidID(id)){
         SendError("invalid id");
+        return;
+    }
+    if(finger.loadModel(id) != FINGERPRINT_OK){
+        SendError("empty slot");
         return;
     }
     //Cases with first finger addition
@@ -90,7 +94,7 @@ void addFinger(int id){
     }
     //Scan Test
     if (finger.createModel() != FINGERPRINT_OK){
-        SendError("no match");
+        SendError("prints did not match");
         return;
     }
     //Failure to store fingerprint ID
@@ -182,7 +186,7 @@ void Commands(String line){
     if (cmd == "status"){
         sendStatus();
     }
-    else if (!sensorFound){
+    else if (!checkSensor){
         SendError("sensor not found");
         return;
     }
@@ -192,14 +196,22 @@ void Commands(String line){
     else if (cmd == "check"){
         checkFinger();
     }
-    else if (cmd == "del"){
+    else if (cmd == "delete"){
         deleteFinger(id);
     }
     else{
         SendError("unknown");
     }
 }
+bool checkSensor(){
+    bool wasFound = sensorFound;
+    sensorFound = finger.verifyPassword();
 
+    if (sensorFound && !wasFound){
+        finger.getParameters();
+    }
+    return sensorFound;
+}
 //BASIC ARDUINO EXECUTION FUNCTIONS
 void setup() {
     Serial.begin(115200);
@@ -233,7 +245,7 @@ void loop() {
             }
             inputLine = "";
         }
-        else {
+        else if (inputLine.length() < 200){
             inputLine += c;
         }
     }

@@ -2,3 +2,9 @@
 .vscode/
 **/.gcc-flags.json
 **/.clang_complete
+backend/build/
+**/build/
+*.db
+*.key
+.env
+config.local.*
