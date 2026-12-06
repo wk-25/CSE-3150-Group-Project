@@ -13,8 +13,9 @@
 #include <optional>
 #include <vector>
 #include <cassert>
-#include "api1.cpp"   // the file API: FileInfo, store_file, load_file, list_files, delete_file, bytes_used
+#include "files_api.cpp"   // the file API: FileInfo, store_file, load_file, list_files, delete_file, bytes_used
                       // it is included here, so do NOT also add api1.cpp to the build command
+#include <cstdio>
 
 sqlite3* initdb(); //creates table in data.sqlite
 
@@ -60,7 +61,8 @@ struct Account {
     AccountId id;
     wxString username;
     // Temporary memory-only secret. This is NOT a database password hash.
-    wxSecretValue password;
+    //changed to standard string
+    std::string password;
     bool fingerprintRequested;
 };
 class AccountStore {
@@ -77,23 +79,21 @@ public:
         if (!UsernameError(username).empty() || !PasswordError(password).empty() || HasUsername(username))
             return false;
         const auto id = nextId++;
-        accounts.emplace(id, Account{id, username, wxSecretValue(password), fingerprint, {}});
+        //TODO: refine this later
+        //accounts.emplace(id, Account{id, username, wxSecretValue(password), fingerprint});
+        accounts.emplace(id, Account{id, username, U8(password), fingerprint});
         return true;
     }
     std::optional<AccountId> Authenticate(const wxString& username, const wxString& password) const {
-        const wxSecretValue candidate(password);
+        //const wxSecretValue candidate(password);
+        //EDIT
+        const std::string candidate = U8(password);
         for (const auto& entry : accounts)
             if (entry.second.username == NormalizeUsername(username) && entry.second.password == candidate)
                 return entry.first;
         return std::nullopt;
     }
     Account& Get(AccountId id) { return accounts.at(id); }
-    size_t BytesUsed() const {
-        size_t total = 0;
-        for (const auto& entry : accounts)
-            for (const auto& file : entry.second.files) total += file.bytes.size();
-        return total;
-    }
 };
 
 class CreateAccountDialog : public wxDialog {
@@ -105,7 +105,7 @@ class CreateAccountDialog : public wxDialog {
 public:
     wxString CreatedUsername() const { return chosenUsername; }
     CreateAccountDialog(wxWindow* parent, AccountStore& repository)
-        : wxDialog(parent, wxID_ANY, "Create your K.E.Y. account", wxDefaultPosition, wxSize(520, 440)), store(repository) {
+        : wxDialog(parent, wxID_ANY, "Create your K.E.Y. account", wxDefaultPosition, wxSize(520, 440), wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER), store(repository) {
         auto* outer = new wxBoxSizer(wxVERTICAL);
         pages = new wxSimplebook(this);
         auto* first = new wxPanel(pages);
@@ -138,7 +138,7 @@ public:
         second->SetSizer(t); pages->AddPage(second, "Password");
         outer->Add(pages, 1, wxEXPAND);
         outer->Add(CreateButtonSizer(wxCANCEL), 0, wxALIGN_RIGHT | wxALL, 12);
-        SetSizer(outer); CentreOnParent();
+        SetSizerAndFit(outer); CentreOnParent();
         next->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
             chosenUsername = NormalizeUsername(username->GetValue());
             auto error = UsernameError(chosenUsername);
@@ -172,14 +172,17 @@ class MainFrame : public wxFrame {
     wxListBox* files;
     sqlite3* filesDb;   // opened by initdb(), closed by MyApp
 
-    //double check line below
+    //TODO double check line below
     std::vector<FileInfo> shown;   // listbox row -> file id (a row index is not an id)
     Account* Active() { return currentAccount ? &store.Get(*currentAccount) : nullptr; }
+    //Refreshes the files the user will see
     void RefreshFiles() {
         files->Clear();
-        if (auto* account = Active())
-            for (const auto& file : account->files)
-                files->Append(file.name + wxString::Format("  (%llu bytes)", static_cast<unsigned long long>(file.bytes.size())));
+        if (auto* account = Active()){
+            shown = list_files(filesDb, account->id);
+            for (const auto& file : shown)
+                files->Append(FromU8(file.name) + wxString::Format("  (%llu bytes)", static_cast<unsigned long long>(file.size)));
+        }
     }
     void ImportFiles() {
         auto* account = Active(); if (!account) return;
@@ -190,31 +193,40 @@ class MainFrame : public wxFrame {
             wxFile input(path, wxFile::read);
             const auto length = input.IsOpened() ? input.Length() : wxInvalidOffset;
             if (length < 0 || length > static_cast<wxFileOffset>(FileLimit) ||
-                store.BytesUsed() + static_cast<size_t>(length) > TotalLimit) {
-                wxMessageBox("Could not import " + wxFileName(path).GetFullName() + "\nLimit: 25 MB per file and 100 MB total in this prototype.", "Import failed", wxOK | wxICON_WARNING, this); continue;
+                bytes_used(filesDb, account->id) + static_cast<size_t>(length) > TotalLimit) {
+                wxMessageBox("Could not import " + wxFileName(path).GetFullName() + "\nLimit: 25 MB per file and 100 MB total per account in this prototype.", "Import failed", wxOK | wxICON_WARNING, this); continue;
             }
-            StoredFile file{wxFileName(path).GetFullName(), std::vector<unsigned char>(static_cast<size_t>(length))};
+             StoredFile file{wxFileName(path).GetFullName(), std::vector<unsigned char>(static_cast<size_t>(length))};
             if (length && input.Read(file.bytes.data(), file.bytes.size()) != static_cast<ssize_t>(file.bytes.size())) {
                 wxMessageBox("Could not read the entire file.", "Import failed", wxOK | wxICON_ERROR, this); continue;
             }
             // Files belong to the authenticated account, never a username typed into a path.
             // Duplicate filenames are separate entries and do not overwrite each other.
-            account->files.push_back(std::move(file));
+            if (!store_file(filesDb, account->id, U8(file.name), "application/octet-stream", file.bytes)) {
+                wxMessageBox("Could not store " + file.name, "Import failed", wxOK | wxICON_ERROR, this); continue;
+            }
+            //store_file handles pushing the file into the database in the if statement
+            //TODO: update application/octet-stream to a wx guesstype function to get actual file types
         }
         RefreshFiles();
     }
     void ExportFile() {
         auto* account = Active(); const auto index = files->GetSelection();
-        if (!account || index == wxNOT_FOUND) return;
-        const auto& file = account->files.at(static_cast<size_t>(index));
-        wxFileDialog picker(this, "Save a copy", "", file.name, "All files (*.*)|*.*", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+        if (!account || index == wxNOT_FOUND || static_cast<size_t>(index) >= shown.size()) return;
+        const auto& info = shown.at(static_cast<size_t>(index));
+        const auto bytes = load_file(filesDb, account->id, info.id);
+        if (!bytes) {
+            wxMessageBox("Could not load that file.", "Export failed", wxOK | wxICON_ERROR, this);
+            return;
+        }
+        wxFileDialog picker(this, "Save a copy", "", FromU8(info.name), "All files (*.*)|*.*", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
         if (picker.ShowModal() != wxID_OK) return;
         wxFile output(picker.GetPath(), wxFile::write);
-        if (!output.IsOpened() || (!file.bytes.empty() && output.Write(file.bytes.data(), file.bytes.size()) != file.bytes.size()) || !output.Close())
+        if (!output.IsOpened() || (!bytes->empty() && output.Write(bytes->data(), bytes->size()) != bytes->size()) || !output.Close())
             wxMessageBox("Could not save the complete file.", "Export failed", wxOK | wxICON_ERROR, this);
     }
 public:
-    MainFrame() : wxFrame(nullptr, wxID_ANY, "K.E.Y. — Keyless Entry for You", wxDefaultPosition, wxSize(740, 560)) {
+    MainFrame(sqlite3* database) : wxFrame(nullptr, wxID_ANY, "K.E.Y. — Keyless Entry for You", wxDefaultPosition, wxSize(740, 560)), filesDb(database) {
         SetMinSize(wxSize(640, 500));
         const wxColour blue(35, 105, 185);
         SetBackgroundColour(blue);
@@ -287,6 +299,8 @@ public:
         root->Add(pages, 1, wxEXPAND); SetSizer(root); Centre();
         pages->SetSelection(0);
         auto authenticate = [this](wxCommandEvent&) {
+            //TODO: remove temp debug
+            std::fprintf(stderr, "login try: '%s' known=%d\n", U8(NormalizeUsername(username->GetValue())).c_str(), store.HasUsername(username->GetValue()) ? 1 : 0);   // TEMPORARY debug
             currentAccount = store.Authenticate(username->GetValue(), password->GetValue()); password->Clear();
             if (!currentAccount) { wxMessageBox("Incorrect username or password. Try again.", "Login failed", wxOK | wxICON_WARNING, this); password->SetFocus(); return; }
             auto& account = store.Get(*currentAccount);
@@ -317,10 +331,12 @@ public:
         add->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ImportFiles(); });
         save->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ExportFile(); });
         logout->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-            currentAccount.reset(); files->Clear(); welcome->SetLabel("Your files"); fingerprintStatus->SetLabel("");
+            currentAccount.reset(); files->Clear(); shown.clear(); welcome->SetLabel("Your files"); fingerprintStatus->SetLabel("");
             username->Clear(); password->Clear(); pages->SetSelection(0); username->SetFocus();
         });
         Bind(wxEVT_CLOSE_WINDOW, [this](wxCloseEvent& event) {
+            //TODO: we may need to address the comment below mainly the concern of account having the same ids
+            //"Closing clears every prototype account.\nStored files stay on disk, and accounts created next time get the same ids, so they will see those files.\nClose anyway?"
             if (event.CanVeto() && wxMessageBox("Closing clears every prototype account and imported file.\nHave you saved any copies you need?", "Close K.E.Y.?", wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, this) != wxYES) { event.Veto(); return; }
             event.Skip();
         });
@@ -330,13 +346,16 @@ public:
 
 #ifndef KEY_SELF_TEST
 class MyApp : public wxApp {
+    //nullptr ensures pointer does not point to a past garbage value
+    sqlite3* filesDb = nullptr;
 public:
     bool OnInit() override {
         filesDb = initdb();
         if (!filesDb) { wxMessageBox("Could not open the file database.", "K.E.Y.", wxOK | wxICON_ERROR); return false; }
         (new key::MainFrame(filesDb))->Show();
-        return true;}
-        int OnExit() override { sqlite3_close(filesDb); return wxApp::OnExit(); }
+        return true;
+    }
+    int OnExit() override { sqlite3_close(filesDb); return wxApp::OnExit(); }
 };
 wxIMPLEMENT_APP(MyApp);
 #else
@@ -466,12 +485,8 @@ int main() {
     auto alice = store.Authenticate("ALICE", "Abcdefg!");
     auto bob = store.Authenticate("bob", "Different!");
     assert(alice && bob && alice != bob);
-    store.Get(*alice).files.push_back({"photo.png", {1, 2, 3}});
-    assert(store.Get(*bob).files.empty());
-    store.Get(*bob).files.push_back({"photo.png", {9}});
-    assert(store.Get(*alice).files[0].bytes == std::vector<unsigned char>({1, 2, 3}));
     assert(store.Get(*alice).fingerprintRequested && !store.Get(*bob).fingerprintRequested);
-    assert(store.BytesUsed() == 4);
+    TestFileApi();   // uses initdb() and the file API; runs in a temp folder
     return 0;
 }
 #endif

@@ -73,6 +73,7 @@ static bool update_path(sqlite3* db, int file_id, const string& path) {
     return rc == SQLITE_DONE;
 }
 
+//Function to store files, if a file directory does not exist, the function will create one
 optional<int> store_file(sqlite3* db, uint64_t owner_id, const string& file_name, const string& file_type, const vector<unsigned char>& data) {
     error_code ec;
     //creates the directory to insert the data
@@ -121,6 +122,7 @@ std::optional<vector<unsigned char>> load_file(sqlite3* db, uint64_t owner_id,
     return std::vector<unsigned char>(std::istreambuf_iterator<char>(in), {});
 }
 
+//Returns a list of files belonging to a user
 vector<FileInfo> list_files(sqlite3* db, uint64_t owner_id){
 
     vector<FileInfo> files;

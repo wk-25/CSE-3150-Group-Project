@@ -10,6 +10,7 @@ sqlite3* initdb(){
     //If we can, then the bridge points to the sql database
     if (sqlite3_open("data.sqlite", &bridge) != SQLITE_OK) {
         std::cerr << "Can't open database: " << sqlite3_errmsg(bridge) << "\n";
+        sqlite3_close(bridge);
         return nullptr;
     }
     //add in for database reset check
@@ -28,7 +29,7 @@ sqlite3* initdb(){
 
     //makes the table
     //could add a legit pointer to last position for error messages
-    sqlite3_exec(bridge, table, nullptr, nullptr,nullptr);`
+    sqlite3_exec(bridge, table, nullptr, nullptr,nullptr);
 
     return bridge;
 
