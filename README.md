@@ -14,3 +14,9 @@
 
 ##For g++ compiler
 ##g++ gui.cpp $(wx-config --cxxflags --libs) -o key_gui
+
+##To compile and run EVERYTHINGGG
+###
+c++ -std=c+++17 -DSQLITE_HAS_CODEC $  (pkg-config --cflags sqlcipher libsodium) $(wx-config --cxxflags) mewui_file.cpp auth.cpp initdb.cpp $(pkg-config --libs sqlcipher libsodium) $(wx-config --libs) -o key_gui
+export DATABASE_KEY=nathan
+./key_gui
