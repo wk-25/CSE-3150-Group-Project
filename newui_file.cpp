@@ -2,7 +2,18 @@
 #include <wx/file.h>
 #include <wx/filename.h>
 #include <wx/simplebook.h>
-#include <wx/secretstore.h>
+// Build with SQLCipher (not system SQLite), libsodium and wxWidgets.
+#include "login.h"
+#include "storage.h"
+// The module owns a private keyed connection. Including its implementation here
+// lets profile and credential writes use one transaction without editing it.
+// Compile auth.cpp and initdb.cpp separately; do not also compile pin_storage.cpp.
+#include "pin_storage.cpp"
+#include <CommonCrypto/CommonKeyDerivation.h>
+#include <CommonCrypto/CommonCryptoError.h>
+#include <array>
+#include <cstdlib>
+#include <memory>
 #include <sqlite3.h>
 #include <algorithm>
 #include <cstdint>
@@ -14,7 +25,7 @@
 #include <vector>
 #include <cassert>
 #include "files_api.cpp"   // the file API: FileInfo, store_file, load_file, list_files, delete_file, bytes_used
-                      // it is included here, so do NOT also add api1.cpp to the build command
+                      // it is included here, so do NOT also add files_api.cpp to the build command
 #include <cstdio>
 
 sqlite3* initdb(); //creates table in data.sqlite
@@ -60,40 +71,134 @@ struct StoredFile {
 struct Account {
     AccountId id;
     wxString username;
-    // Temporary memory-only secret. This is NOT a database password hash.
-    //changed to standard string
-    std::string password;
     bool fingerprintRequested;
 };
+
+// initdb creates the files table. Accounts share its database connection.
+bool InitAccounts(sqlite3* db) {
+    return sqlite3_exec(db, R"(
+        CREATE TABLE IF NOT EXISTS owner_reservations(id INTEGER PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS accounts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE NOT NULL,
+            salt BLOB NOT NULL,
+            verifier BLOB NOT NULL,
+            fingerprint INTEGER NOT NULL
+        );
+    )", nullptr, nullptr, nullptr) == SQLITE_OK;
+}
+
 class AccountStore {
-    std::map<AccountId, Account> accounts;
-    AccountId nextId = 1;
+    sqlite3* db;
+    using Statement = std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)>;
+    Statement Prepare(const char* sql) const {
+        sqlite3_stmt* raw = nullptr;
+        sqlite3_prepare_v2(db, sql, -1, &raw, nullptr);
+        return Statement(raw, sqlite3_finalize);
+    }
+    using Digest = std::array<unsigned char, 32>;
+    static bool Derive(const wxString& password, const unsigned char* salt, Digest& result) {
+        auto bytes = password.utf8_str();
+        return CCKeyDerivationPBKDF(kCCPBKDF2, bytes.data(), bytes.length(), salt, 16,
+            kCCPRFHmacAlgSHA256, 600000, result.data(), result.size()) == kCCSuccess;
+    }
 public:
+    explicit AccountStore(sqlite3* connection) : db(connection) {}
     bool HasUsername(const wxString& username) const {
-        for (const auto& entry : accounts)
-            if (entry.second.username == NormalizeUsername(username)) return true;
+        const auto name = U8(NormalizeUsername(username));
+        int id, failures;
+        std::string hash;
+        if (findUser(name, id, hash, failures) != LogInResult::LogUserNotFound) return true;
+        return LegacyExists(name);
+    }
+    bool LegacyExists(const std::string& name) const {
+        auto q = Prepare("SELECT 1 FROM accounts WHERE username=?");
+        if (!q) return true;
+        sqlite3_bind_text(q.get(), 1, name.c_str(), -1, SQLITE_TRANSIENT);
+        return sqlite3_step(q.get()) != SQLITE_DONE;
+    }
+    LogInResult last = LogInResult::Success;
+
+    // Reserve an owner ID in the file database before recording the encrypted
+    // profile. An interrupted reservation leaves an unused ID, never shared files.
+    bool Profile(int user, bool fingerprint, std::optional<AccountId> legacy = {}) {
+        AccountId owner;
+        if (legacy) owner = *legacy;
+        else {
+            auto reserve = Prepare(R"(INSERT INTO owner_reservations(id)
+                SELECT max(coalesce((SELECT max(owner_id) FROM files),0),
+                           coalesce((SELECT max(id) FROM accounts),0),
+                           coalesce((SELECT max(id) FROM owner_reservations),0))+1)");
+            if (!reserve || sqlite3_step(reserve.get()) != SQLITE_DONE) return false;
+            owner = sqlite3_last_insert_rowid(db);
+        }
+        sqlite3_stmt* raw = nullptr;
+        sqlite3_prepare_v2(sqlptr,"INSERT INTO gui_profiles VALUES(?,?,?)",-1,&raw,nullptr);
+        Statement q(raw,sqlite3_finalize);
+        if (!q) return false;
+        sqlite3_bind_int(raw,1,user);
+        sqlite3_bind_int64(raw,2,owner);
+        sqlite3_bind_int(raw,3,fingerprint);
+        return sqlite3_step(raw)==SQLITE_DONE;
+    }
+    bool Register(const std::string& name,const wxString& pass,bool fingerprint,
+                  std::optional<AccountId> legacy = {}) {
+        if (sqlite3_exec(sqlptr,"BEGIN IMMEDIATE",nullptr,nullptr,nullptr)!=SQLITE_OK) return false;
+        int user;
+        last = CreateNewAccount(name,U8(pass),user);
+        if (last==LogInResult::Success && Profile(user,fingerprint,legacy) &&
+            sqlite3_exec(sqlptr,"COMMIT",nullptr,nullptr,nullptr)==SQLITE_OK) return true;
+        sqlite3_exec(sqlptr,"ROLLBACK",nullptr,nullptr,nullptr);
         return false;
     }
-    bool Create(wxString username, const wxString& password, bool fingerprint) {
-        username = NormalizeUsername(username);
-        if (!UsernameError(username).empty() || !PasswordError(password).empty() || HasUsername(username))
-            return false;
-        const auto id = nextId++;
-        //TODO: refine this later
-        //accounts.emplace(id, Account{id, username, wxSecretValue(password), fingerprint});
-        accounts.emplace(id, Account{id, username, U8(password), fingerprint});
-        return true;
+    bool Create(wxString username,const wxString& pass,bool fingerprint) {
+        username=NormalizeUsername(username);
+        if (!UsernameError(username).empty() || !PasswordError(pass).empty() || HasUsername(username)) return false;
+        return Register(U8(username),pass,fingerprint);
     }
-    std::optional<AccountId> Authenticate(const wxString& username, const wxString& password) const {
-        //const wxSecretValue candidate(password);
-        //EDIT
-        const std::string candidate = U8(password);
-        for (const auto& entry : accounts)
-            if (entry.second.username == NormalizeUsername(username) && entry.second.password == candidate)
-                return entry.first;
-        return std::nullopt;
+    std::optional<Account> Authenticate(const wxString& username,const wxString& password) {
+        auto name=NormalizeUsername(username);
+        int user;
+        last=CheckLogin(U8(name),U8(password),user);
+        if (last==LogInResult::LogUserNotFound) {
+            // Migrate an earlier GUI account only after verifying its old secret.
+            auto q=Prepare("SELECT id,salt,verifier,fingerprint FROM accounts WHERE username=?");
+            if (!q) return {};
+            sqlite3_bind_text(q.get(),1,U8(name).c_str(),-1,SQLITE_TRANSIENT);
+            if (sqlite3_step(q.get())!=SQLITE_ROW || sqlite3_column_bytes(q.get(),1)!=16 ||
+                sqlite3_column_bytes(q.get(),2)!=32) return {};
+            Digest digest;
+            if (!Derive(password,static_cast<const unsigned char*>(sqlite3_column_blob(q.get(),1)),digest) ||
+                sodium_memcmp(digest.data(),sqlite3_column_blob(q.get(),2),digest.size())!=0) return {};
+            AccountId id=sqlite3_column_int64(q.get(),0);
+            bool fingerprint=sqlite3_column_int(q.get(),3)!=0;
+            q.reset();
+            if (!Register(U8(name),password,fingerprint,id)) return {};
+            // Keep the owner ID reserved but retire the old password verifier.
+            auto retire = Prepare("UPDATE accounts SET verifier=zeroblob(0),salt=zeroblob(0) WHERE id=?");
+            if (retire) {
+                sqlite3_bind_int64(retire.get(),1,id);
+                sqlite3_step(retire.get());
+            }
+            last=CheckLogin(U8(name),U8(password),user);
+        }
+        if (last!=LogInResult::Success) return {};
+        sqlite3_stmt* raw=nullptr;
+        sqlite3_prepare_v2(sqlptr,"SELECT owner,fingerprint FROM gui_profiles WHERE userid=?",-1,&raw,nullptr);
+        Statement q(raw,sqlite3_finalize);
+        if (!q) return {};
+        sqlite3_bind_int(raw,1,user);
+        int rc=sqlite3_step(raw);
+        if (rc==SQLITE_DONE) {
+            // Accounts created via the team's CLI also get a file owner on first login.
+            sqlite3_reset(raw);
+            Profile(user,false);
+            rc=sqlite3_step(raw);
+        }
+        if (rc!=SQLITE_ROW) return {};
+        return Account{static_cast<AccountId>(sqlite3_column_int64(raw,0)),name,sqlite3_column_int(raw,1)!=0};
     }
-    Account& Get(AccountId id) { return accounts.at(id); }
+
 };
 
 class CreateAccountDialog : public wxDialog {
@@ -164,7 +269,7 @@ public:
 
 class MainFrame : public wxFrame {
     AccountStore store;
-    std::optional<AccountId> currentAccount;
+    std::optional<Account> currentAccount;
     wxSimplebook* pages;
     wxTextCtrl *username, *password;
     wxButton *homeLogin, *homeCreate;
@@ -174,7 +279,7 @@ class MainFrame : public wxFrame {
 
     //TODO double check line below
     std::vector<FileInfo> shown;   // listbox row -> file id (a row index is not an id)
-    Account* Active() { return currentAccount ? &store.Get(*currentAccount) : nullptr; }
+    Account* Active() { return currentAccount ? &*currentAccount : nullptr; }
     //Refreshes the files the user will see
     void RefreshFiles() {
         files->Clear();
@@ -226,12 +331,12 @@ class MainFrame : public wxFrame {
             wxMessageBox("Could not save the complete file.", "Export failed", wxOK | wxICON_ERROR, this);
     }
 public:
-    MainFrame(sqlite3* database) : wxFrame(nullptr, wxID_ANY, "K.E.Y. — Keyless Entry for You", wxDefaultPosition, wxSize(740, 560)), filesDb(database) {
+    MainFrame(sqlite3* database) : wxFrame(nullptr, wxID_ANY, "K.E.Y. — Keyless Entry for You", wxDefaultPosition, wxSize(740, 560)), store(database), filesDb(database) {
         SetMinSize(wxSize(640, 500));
         const wxColour blue(35, 105, 185);
         SetBackgroundColour(blue);
         auto* root = new wxBoxSizer(wxVERTICAL);
-        auto* notice = new wxStaticText(this, wxID_ANY, "Prototype: accounts and files reset when you close the app. Files are not encrypted yet.");
+        auto* notice = new wxStaticText(this, wxID_ANY, "Accounts and files are saved locally. Stored files are unencrypted.");
         notice->SetForegroundColour(*wxWHITE);
         root->Add(notice, 0, wxALL, 12);
         pages = new wxSimplebook(this);
@@ -299,11 +404,9 @@ public:
         root->Add(pages, 1, wxEXPAND); SetSizer(root); Centre();
         pages->SetSelection(0);
         auto authenticate = [this](wxCommandEvent&) {
-            //TODO: remove temp debug
-            std::fprintf(stderr, "login try: '%s' known=%d\n", U8(NormalizeUsername(username->GetValue())).c_str(), store.HasUsername(username->GetValue()) ? 1 : 0);   // TEMPORARY debug
             currentAccount = store.Authenticate(username->GetValue(), password->GetValue()); password->Clear();
-            if (!currentAccount) { wxMessageBox("Incorrect username or password. Try again.", "Login failed", wxOK | wxICON_WARNING, this); password->SetFocus(); return; }
-            auto& account = store.Get(*currentAccount);
+            if (!currentAccount) { wxMessageBox(store.last == LogInResult::LogAccountLocked ? "Account locked after three failed login attempts." : "Could not log in. Check your username and password.", "Login failed", wxOK | wxICON_WARNING, this); password->SetFocus(); return; }
+            auto& account = *currentAccount;
             welcome->SetLabel("Signed in as " + account.username + " — Your files");
             fingerprintStatus->SetLabel(account.fingerprintRequested ? "Fingerprint setup requested — enrollment is not implemented yet." : "Fingerprint setup not requested.");
             RefreshFiles(); pages->SetSelection(2); Layout();
@@ -334,12 +437,6 @@ public:
             currentAccount.reset(); files->Clear(); shown.clear(); welcome->SetLabel("Your files"); fingerprintStatus->SetLabel("");
             username->Clear(); password->Clear(); pages->SetSelection(0); username->SetFocus();
         });
-        Bind(wxEVT_CLOSE_WINDOW, [this](wxCloseEvent& event) {
-            //TODO: we may need to address the comment below mainly the concern of account having the same ids
-            //"Closing clears every prototype account.\nStored files stay on disk, and accounts created next time get the same ids, so they will see those files.\nClose anyway?"
-            if (event.CanVeto() && wxMessageBox("Closing clears every prototype account and imported file.\nHave you saved any copies you need?", "Close K.E.Y.?", wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, this) != wxYES) { event.Veto(); return; }
-            event.Skip();
-        });
     }
 };
 } // namespace key
@@ -350,12 +447,24 @@ class MyApp : public wxApp {
     sqlite3* filesDb = nullptr;
 public:
     bool OnInit() override {
+        const auto result = OpenDB("credentials.sqlite");
+        if (result != LogInResult::Success) {
+            wxMessageBox(result == LogInResult::SysKeyNotSet ? "Set DATABASE_KEY before starting K.E.Y." :
+                "Could not open the encrypted credential database. Check the database key and file access.", "K.E.Y.", wxOK | wxICON_ERROR);
+            return false;
+        }
+        if (sqlite3_exec(sqlptr, "CREATE UNIQUE INDEX IF NOT EXISTS gui_username ON passwords(users);"
+                "CREATE TABLE IF NOT EXISTS gui_profiles(userid INTEGER PRIMARY KEY,owner INTEGER UNIQUE NOT NULL,fingerprint INTEGER NOT NULL);",
+                nullptr,nullptr,nullptr)!=SQLITE_OK) {
+            wxMessageBox("Could not initialize credential storage. Check for duplicate usernames.", "K.E.Y.", wxOK | wxICON_ERROR);
+            CloseDB(); return false;
+        }
         filesDb = initdb();
-        if (!filesDb) { wxMessageBox("Could not open the file database.", "K.E.Y.", wxOK | wxICON_ERROR); return false; }
+        if (!filesDb || !key::InitAccounts(filesDb)) { sqlite3_close(filesDb); filesDb = nullptr; CloseDB(); wxMessageBox("Could not open the file database.", "K.E.Y.", wxOK | wxICON_ERROR); return false; }
         (new key::MainFrame(filesDb))->Show();
         return true;
     }
-    int OnExit() override { sqlite3_close(filesDb); return wxApp::OnExit(); }
+    int OnExit() override { sqlite3_close(filesDb); CloseDB(); return wxApp::OnExit(); }
 };
 wxIMPLEMENT_APP(MyApp);
 #else
@@ -474,7 +583,13 @@ int main() {
     assert(!PasswordError("Abcdefgh").empty());
     assert(!PasswordError("Abcdefg ").empty());
     assert(PasswordError("Abcdefg!").empty());
-    AccountStore store;
+    sqlite3* accountDb = nullptr;
+    assert(sqlite3_open(":memory:", &accountDb) == SQLITE_OK);
+    assert(sqlite3_exec(accountDb, "CREATE TABLE files(owner_id INTEGER); INSERT INTO files VALUES (7);", nullptr, nullptr, nullptr) == SQLITE_OK);
+    assert(OpenDB(":memory:")==LogInResult::Success);
+    assert(sqlite3_exec(sqlptr,"CREATE UNIQUE INDEX gui_username ON passwords(users); CREATE TABLE gui_profiles(userid INTEGER PRIMARY KEY,owner INTEGER UNIQUE,fingerprint INTEGER);",nullptr,nullptr,nullptr)==SQLITE_OK);
+    assert(InitAccounts(accountDb));
+    AccountStore store(accountDb);
     assert(store.Create(" Alice ", "Abcdefg!", true));
     assert(!store.Create("ALICE", "Abcdefg!", false));
     assert(!store.Create("../bob", "Abcdefg!", false));
@@ -484,8 +599,10 @@ int main() {
     assert(!store.Authenticate("missing", "Abcdefg!"));
     auto alice = store.Authenticate("ALICE", "Abcdefg!");
     auto bob = store.Authenticate("bob", "Different!");
-    assert(alice && bob && alice != bob);
-    assert(store.Get(*alice).fingerprintRequested && !store.Get(*bob).fingerprintRequested);
+    assert(alice && bob && alice->id != bob->id && alice->id > 7);
+    assert(alice->fingerprintRequested && !bob->fingerprintRequested);
+    CloseDB();
+    sqlite3_close(accountDb);
     TestFileApi();   // uses initdb() and the file API; runs in a temp folder
     return 0;
 }

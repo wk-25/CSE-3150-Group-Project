@@ -24,5 +24,3 @@ LogInResult OpenDB(const std::string& filename);
 LogInResult CloseDB();
 
 LogInResult CreateNewAccount(const std::string& user, const std::string& pass, int& userid);
-
-
