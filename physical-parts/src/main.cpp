@@ -27,8 +27,16 @@ void SendError(const char* msg){
     doc["msg"] = msg;
     sendJson(doc);
 }
-
 // EVENTS
+bool checkSensor(){
+    bool wasFound = sensorFound;
+    sensorFound = finger.verifyPassword();
+
+    if (sensorFound && !wasFound){
+        finger.getParameters();
+    }
+    return sensorFound;
+}
 bool WaitForFinger(){
     unsigned long start = millis();
     while (millis() - start < FINGER_TIMEOUT_MS){
@@ -186,7 +194,7 @@ void Commands(String line){
     if (cmd == "status"){
         sendStatus();
     }
-    else if (!checkSensor){
+    else if (!checkSensor()){
         SendError("sensor not found");
         return;
     }
@@ -203,15 +211,7 @@ void Commands(String line){
         SendError("unknown");
     }
 }
-bool checkSensor(){
-    bool wasFound = sensorFound;
-    sensorFound = finger.verifyPassword();
 
-    if (sensorFound && !wasFound){
-        finger.getParameters();
-    }
-    return sensorFound;
-}
 //BASIC ARDUINO EXECUTION FUNCTIONS
 void setup() {
     Serial.begin(115200);
