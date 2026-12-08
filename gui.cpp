@@ -5,6 +5,7 @@
 #include <wx/mstream.h>
 #include <wx/statbmp.h>
 #include <wx/image.h>
+#include <wx/stdpaths.h>
 // Build with SQLCipher (not system SQLite), libsodium and wxWidgets.
 #include "login.h"
 #include "storage.h"
@@ -17,15 +18,13 @@
 #include <fstream>
 #include <map>
 #include <utility>
-#include <optional>
 #include <vector>
 #include <cassert>
 #include "files_api.cpp"   // the file API: FileInfo, store_file, load_file, list_files, delete_file, bytes_used
                       // it is included here, so do NOT also add files_api.cpp to the build command
 #include <cstdio>
 
-// Implemented in auth.cpp.
-LogInResult Hash_Pass(const std::string& pass, std::string& hashOut);
+
 
 sqlite3* initdb(); //creates table in data.sqlite
 
@@ -121,7 +120,20 @@ public:
         next->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
             chosenUsername = NormalizeUsername(username->GetValue());
             auto error = UsernameError(chosenUsername);
-            if (!error.empty()) { wxMessageBox(error, "Check username", wxOK | wxICON_WARNING, this); return; }
+            if (error.empty()){ 
+                int id = 0, fails = 0;
+            std::string hash;
+            auto lookup = findUser(U8(chosenUsername), id, hash, fails);
+            if (lookup == LogInResult::Success){
+                error = "That username is already taken. Choose another.";
+            }
+            else if (lookup != LogInResult::Success){
+                error = "Could not check the username. Try again.";
+            }
+            if (!error.empty()){
+                wxMessageBox(error, "Check username", wxOK | wxICON_WARNING, this);
+                return;
+            }
             pages->SetSelection(1); password->SetFocus();
         });
         back->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { pages->SetSelection(0); });
@@ -144,10 +156,9 @@ public:
                 username->SetFocus();
                 return;
             }
-            std::string hash;
-            if (Hash_Pass(U8(password->GetValue()), hash) != LogInResult::Success ||
-                insertUser(name, hash, userId) != LogInResult::Success) {
-                wxMessageBox("Unable to create account. Check your username.", "Create account", wxOK | wxICON_WARNING, this); return;
+            if (CreateNewAccount (name, U8(password->GetValue()), userId) != LogInResult::Success){
+                wxMessageBox("Unable to create account. Try again.", "Create account", wxOK | wxICON_WARNING, this);
+                return;
             }
             password->Clear(); confirmation->Clear(); EndModal(wxID_OK);
         });
@@ -288,6 +299,18 @@ class MainFrame : public wxFrame {
         if (!output.IsOpened() || (!bytes->empty() && output.Write(bytes->data(), bytes->size()) != bytes->size()) || !output.Close())
             wxMessageBox("Could not save the complete file.", "Export failed", wxOK | wxICON_ERROR, this);
     }
+    void ShowCreateAccount(){
+        password->Clear();
+        CreateAccountDialog dialog(this);
+        if (dialog.ShowModal() != wxID_OK){
+            return;
+        }
+        username->SetValue(dialog.CreatedUsername());
+        pages->SetSelection(1);
+        password->SetFocus();
+        wxMessageBox("Account created. Log in with your username and password.",
+        "Account created", wxOK | wxICON_INFORMATION, this);
+    }
 public:
     MainFrame(sqlite3* database) : wxFrame(nullptr, wxID_ANY, "K.E.Y. — Keyless Entry for You", wxDefaultPosition, wxSize(740, 560)), filesDb(database) {
         SetMinSize(wxSize(640, 500));
@@ -418,21 +441,14 @@ class MyApp : public wxApp {
 public:
     bool OnInit() override {
         wxInitAllImageHandlers();
-        const auto result = OpenDB("allura.db");
-        if (result != LogInResult::Success) {
-            wxMessageBox(result == LogInResult::SysKeyNotSet ? "Set DATABASE_KEY before starting K.E.Y." :
-                "Could not open the encrypted credential database. Check the database key and file access.", "K.E.Y.", wxOK | wxICON_ERROR);
+        
+        SetAppName("KEY");
+        const wxString dataFolder = wxStandardPaths::Get().GetUserDataDir();
+        if (!wxFileName::Mkdir(dataFolder, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL) && !wxDirExists(dataFolder)){
+            wxMessageBox("Could not create the data folder:\n" + dataFolder, "K.E.Y", wxOK | wxICON_ERROR);
             return false;
         }
-        filesDb = initdb();
-        if (!filesDb) {
-            CloseDB();
-            wxMessageBox("Could not open the file database.", "K.E.Y.", wxOK | wxICON_ERROR);
-            return false;
-        }
-        (new key::MainFrame(filesDb))->Show();
-        return true;
-    }
-    int OnExit() override { sqlite3_close(filesDb); CloseDB(); return wxApp::OnExit(); }
+        wxSetWorkingDirectory(dataFolder);
+        const auto result = OpenDB("alllura.db");
 };
 wxIMPLEMENT_APP(MyApp);
