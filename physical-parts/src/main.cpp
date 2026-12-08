@@ -71,7 +71,7 @@ void addFinger(int id){
         SendError("invalid id");
         return;
     }
-    if(finger.loadModel(id) != FINGERPRINT_OK){
+    if(finger.loadModel(id) == FINGERPRINT_OK){
         SendError("empty slot");
         return;
     }
