@@ -1,0 +1,3 @@
+/Users/alluragrace/Desktop/private/junior year/CSE 3150/project/CSE-3150-Group-Project/build/CMakeFiles/main.dir
+/Users/alluragrace/Desktop/private/junior year/CSE 3150/project/CSE-3150-Group-Project/build/CMakeFiles/edit_cache.dir
+/Users/alluragrace/Desktop/private/junior year/CSE 3150/project/CSE-3150-Group-Project/build/CMakeFiles/rebuild_cache.dir
