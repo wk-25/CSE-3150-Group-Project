@@ -22,7 +22,7 @@
 #
 #   data.sqlite - WHAT IS THIS PLS SPEAK UP ON WHO USES THIS
 #
-#   data.sqlite.before-reset - WHAT IS THIS PLS SPEAK UP ON WHO USES THIS
+#   data.sqlite.before-reset - WHAT IS THIS PLS SPEAK UP ON WHO USES THIS ## SHOW YOURSELF!!!!! ##
 #
 #   files_api.cpp - Will I believe?
 #
