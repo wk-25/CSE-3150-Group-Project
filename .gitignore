@@ -1,5 +1,7 @@
-.db
+*.db
 .DS_Store
-.sqlite
+*.sqlite
 data/
 build/
+KEY-run.*/
+key_gui*
