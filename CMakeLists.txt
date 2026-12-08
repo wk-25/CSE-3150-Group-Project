@@ -8,7 +8,7 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(SODIUM REQUIRED libsodium)
 pkg_check_modules(SQLCIPHER REQUIRED sqlcipher)
 
-add_executable(main login_test.cpp auth.cpp pin_storage.cpp)
+add_executable(main test.cpp auth.cpp pin_storage.cpp)
 target_include_directories(main PRIVATE ${SODIUM_INCLUDE_DIRS})
 target_link_directories(main PRIVATE ${SODIUM_LIBRARY_DIRS})
 target_link_libraries(main PRIVATE ${SODIUM_LIBRARIES})

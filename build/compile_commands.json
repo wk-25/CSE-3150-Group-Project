@@ -1,0 +1,20 @@
+[
+{
+  "directory": "/Users/alluragrace/Desktop/private/junior year/CSE 3150/project/CSE-3150-Group-Project/build",
+  "command": "/usr/bin/c++ -DSQLITE_HAS_CODEC -I/opt/homebrew/Cellar/libsodium/1.0.22/include -I/opt/homebrew/Cellar/sqlcipher/4.20.0/include/sqlcipher -g -std=gnu++17 -arch arm64 -o CMakeFiles/main.dir/test.cpp.o -c \"/Users/alluragrace/Desktop/private/junior year/CSE 3150/project/CSE-3150-Group-Project/test.cpp\"",
+  "file": "/Users/alluragrace/Desktop/private/junior year/CSE 3150/project/CSE-3150-Group-Project/test.cpp",
+  "output": "CMakeFiles/main.dir/test.cpp.o"
+},
+{
+  "directory": "/Users/alluragrace/Desktop/private/junior year/CSE 3150/project/CSE-3150-Group-Project/build",
+  "command": "/usr/bin/c++ -DSQLITE_HAS_CODEC -I/opt/homebrew/Cellar/libsodium/1.0.22/include -I/opt/homebrew/Cellar/sqlcipher/4.20.0/include/sqlcipher -g -std=gnu++17 -arch arm64 -o CMakeFiles/main.dir/auth.cpp.o -c \"/Users/alluragrace/Desktop/private/junior year/CSE 3150/project/CSE-3150-Group-Project/auth.cpp\"",
+  "file": "/Users/alluragrace/Desktop/private/junior year/CSE 3150/project/CSE-3150-Group-Project/auth.cpp",
+  "output": "CMakeFiles/main.dir/auth.cpp.o"
+},
+{
+  "directory": "/Users/alluragrace/Desktop/private/junior year/CSE 3150/project/CSE-3150-Group-Project/build",
+  "command": "/usr/bin/c++ -DSQLITE_HAS_CODEC -I/opt/homebrew/Cellar/libsodium/1.0.22/include -I/opt/homebrew/Cellar/sqlcipher/4.20.0/include/sqlcipher -g -std=gnu++17 -arch arm64 -o CMakeFiles/main.dir/pin_storage.cpp.o -c \"/Users/alluragrace/Desktop/private/junior year/CSE 3150/project/CSE-3150-Group-Project/pin_storage.cpp\"",
+  "file": "/Users/alluragrace/Desktop/private/junior year/CSE 3150/project/CSE-3150-Group-Project/pin_storage.cpp",
+  "output": "CMakeFiles/main.dir/pin_storage.cpp.o"
+}
+]
