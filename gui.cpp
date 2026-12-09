@@ -124,6 +124,7 @@ public:
                 int id = 0, fails = 0;
             std::string hash;
             auto lookup = findUser(U8(chosenUsername), id, hash, fails);
+            }
             if (lookup == LogInResult::Success){
                 error = "That username is already taken. Choose another.";
             }
@@ -136,10 +137,14 @@ public:
             }
             pages->SetSelection(1); password->SetFocus();
         });
-        back->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { pages->SetSelection(0); });
+        back->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { 
+            pages->SetSelection(0); 
+        });
         create->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
             auto error = PasswordError(password->GetValue());
-            if (error.empty() && password->GetValue() != confirmation->GetValue()) error = "Passwords do not match. Try again.";
+            if (error.empty() && password->GetValue() != confirmation->GetValue()) {
+                error = "Passwords do not match. Try again.";
+            }
             if (!error.empty()) {
                 wxMessageBox(error, "Check password", wxOK | wxICON_WARNING, this);
                 password->Clear(); confirmation->Clear(); password->SetFocus(); return;
@@ -200,12 +205,14 @@ class MainFrame : public wxFrame {
             }
              StoredFile file{wxFileName(path).GetFullName(), std::vector<unsigned char>(static_cast<size_t>(length))};
             if (length && input.Read(file.bytes.data(), file.bytes.size()) != static_cast<ssize_t>(file.bytes.size())) {
-                wxMessageBox("Could not read the entire file.", "Import failed", wxOK | wxICON_ERROR, this); continue;
+                wxMessageBox("Could not read the entire file.", "Import failed", wxOK | wxICON_ERROR, this); 
+                continue;
             }
             // Files belong to the authenticated account, never a username typed into a path.
             // Duplicate filenames are separate entries and do not overwrite each other.
             if (!store_file(filesDb, account->id, U8(file.name), "application/octet-stream", file.bytes)) {
-                wxMessageBox("Could not store " + file.name, "Import failed", wxOK | wxICON_ERROR, this); continue;
+                wxMessageBox("Could not store " + file.name, "Import failed", wxOK | wxICON_ERROR, this); 
+                continue;
             }
             //store_file handles pushing the file into the database in the if statement
             //TODO: update application/octet-stream to a wx guesstype function to get actual file types
@@ -228,7 +235,9 @@ class MainFrame : public wxFrame {
             "” from your account? This cannot be undone.", "Delete file",
             wxYES_NO | wxNO_DEFAULT | wxICON_WARNING);
         confirm.SetYesNoLabels("Delete", "Cancel");
-        if (confirm.ShowModal() != wxID_YES) return;
+        if (confirm.ShowModal() != wxID_YES){
+            return;
+        }
         if (!delete_file(filesDb, owner, file.id))
             wxMessageBox("Could not delete this file.", "Delete failed", wxOK | wxICON_ERROR, this);
         RefreshFiles();
@@ -286,7 +295,9 @@ class MainFrame : public wxFrame {
 
     void ExportFile() {
         auto* account = Active(); const auto index = files->GetSelection();
-        if (!account || index == wxNOT_FOUND || static_cast<size_t>(index) >= shown.size()) return;
+        if (!account || index == wxNOT_FOUND || static_cast<size_t>(index) >= shown.size()){
+            return;
+        }
         const auto& info = shown.at(static_cast<size_t>(index));
         const auto bytes = load_file(filesDb, account->id, info.id);
         if (!bytes) {
@@ -294,7 +305,9 @@ class MainFrame : public wxFrame {
             return;
         }
         wxFileDialog picker(this, "Save a copy", "", FromU8(info.name), "All files (*.*)|*.*", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
-        if (picker.ShowModal() != wxID_OK) return;
+        if (picker.ShowModal() != wxID_OK){ 
+            return;
+        }
         wxFile output(picker.GetPath(), wxFile::write);
         if (!output.IsOpened() || (!bytes->empty() && output.Write(bytes->data(), bytes->size()) != bytes->size()) || !output.Close())
             wxMessageBox("Could not save the complete file.", "Export failed", wxOK | wxICON_ERROR, this);
@@ -345,9 +358,11 @@ public:
         h->Add(homeCreate, 0, wxALIGN_CENTER | wxBOTTOM, 10);
         h->Add(homeLogin, 0, wxALIGN_CENTER);
         h->AddStretchSpacer(1);
-        home->SetSizer(h); pages->AddPage(home, "Home");
+        home->SetSizer(h); 
+        pages->AddPage(home, "Home");
 
-        auto* login = new wxPanel(pages); login->SetBackgroundColour(blue);
+        auto* login = new wxPanel(pages); 
+        login->SetBackgroundColour(blue);
         auto* l = new wxBoxSizer(wxVERTICAL);
         auto* loginTitle = new wxStaticText(login, wxID_ANY, "Log in", wxDefaultPosition, wxDefaultSize, wxALIGN_CENTER);
         loginTitle->SetForegroundColour(*wxWHITE);
@@ -405,28 +420,27 @@ public:
             welcome->SetLabel("Signed in as " + account.username + " — Your files");
             RefreshFiles(); pages->SetSelection(2); Layout();
         };
-        signIn->Bind(wxEVT_BUTTON, authenticate); password->Bind(wxEVT_TEXT_ENTER, authenticate);
-        homeLogin->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { pages->SetSelection(1); username->SetFocus(); });
-        homeCreate->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-            CreateAccountDialog dialog(this);
-            if (dialog.ShowModal() == wxID_OK) {
-                username->SetValue(dialog.CreatedUsername());
-                pages->SetSelection(1);
-                password->SetFocus();
-                wxMessageBox("Account created. Log in with your username and password.", "Account created", wxOK | wxICON_INFORMATION, this);
-            }
+        signIn->Bind(wxEVT_BUTTON, authenticate); 
+        password->Bind(wxEVT_TEXT_ENTER, authenticate);
+        homeLogin->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { 
+            pages->SetSelection(1); username->SetFocus(); 
         });
-        backHome->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { password->Clear(); pages->SetSelection(0); });
+        homeCreate->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { 
+            ShowCreateAccount();
+        });
+        backHome->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+            password->Clear();
+            pages->SetSelection(0);
+        });
         signUp->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-            password->Clear(); CreateAccountDialog dialog(this);
-            if (dialog.ShowModal() == wxID_OK) {
-                username->SetValue(dialog.CreatedUsername());
-                wxMessageBox("Account created. Log in with your username and password.", "Account created", wxOK | wxICON_INFORMATION, this);
-                password->SetFocus();
-            }
+            ShowCreateAccount();
         });
-        add->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ImportFiles(); });
-        save->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ExportFile(); });
+        add->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { 
+            ImportFiles(); 
+        });
+        save->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { 
+            ExportFile(); 
+        });
         logout->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
             currentAccount.reset(); files->Clear(); shown.clear(); welcome->SetLabel("Your files");
             username->Clear(); password->Clear(); pages->SetSelection(0); username->SetFocus();
