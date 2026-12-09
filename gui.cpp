@@ -455,14 +455,41 @@ class MyApp : public wxApp {
 public:
     bool OnInit() override {
         wxInitAllImageHandlers();
-        
+
+        //KEEPS allura.db, data.sqlite and data/ IN ONE!! FOLDER PER COMPUTER, NO MATTER WHERE THE PROGRAM IS STARTED FROM
+        //WINDOWS: %APPDATA%\KEY
+        //MAC: ~/Library/ApplicationSupport/KEY
         SetAppName("KEY");
         const wxString dataFolder = wxStandardPaths::Get().GetUserDataDir();
         if (!wxFileName::Mkdir(dataFolder, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL) && !wxDirExists(dataFolder)){
             wxMessageBox("Could not create the data folder:\n" + dataFolder, "K.E.Y", wxOK | wxICON_ERROR);
             return false;
         }
-        wxSetWorkingDirectory(dataFolder);
-        const auto result = OpenDB("alllura.db");
+        wxSetWorkingDirectory(dataFolder);  //OpenDB, initdb and files_api ALL USE THIS FOLDER NOW
+        const auto result = OpenDB("allura.db");  //THE ENCRYPTED LOGIN DATABASE
+
+        if (result != LogInResult::Success){ 
+            wxMessageBox(result == LogInResult::SysKeyNotSet ? "Set DATABASE_KEY before starting K.E.Y." :
+            "Could not open the encrypted credential database. Check the database key and file access.",
+            "K.E.Y.", wxOK | wxICON_ERROR);
+            return false;
+        }
+        //WILLS FILE DATABASE (data.sqlite + data/folder)
+        filesDb = initdb();
+        if (!filesDb){
+            CloseDB(); //CLOSES allura.db SINCE WE ARE QUITTING
+            wxMessageBox("Could not open the file database", "K.E.Y", wxOK | wxICON_ERROR);
+            return false;
+        }
+        //WHEN EVERYTHING IS OPENED SO SHOW IT ON MAIN WINDOW
+        (new key::MainFrame(filesDb))->Show();
+        return true;
+    }
+    //WHEN THE APP CLOSES YOU CLOSE BOTH DATABASES
+    int OnExit() override {
+        sqlite3_close(filesDb); //THIS IS data.sqlite
+        CloseDB(); //CLOSES allura.db
+        return wxApp::OnExit();
+    }
 };
 wxIMPLEMENT_APP(MyApp);
