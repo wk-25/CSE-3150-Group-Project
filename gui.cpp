@@ -122,14 +122,14 @@ public:
             auto error = UsernameError(chosenUsername);
             if (error.empty()){ 
                 int id = 0, fails = 0;
-            std::string hash;
-            auto lookup = findUser(U8(chosenUsername), id, hash, fails);
-            }
-            if (lookup == LogInResult::Success){
-                error = "That username is already taken. Choose another.";
-            }
-            else if (lookup != LogInResult::Success){
-                error = "Could not check the username. Try again.";
+                std::string hash;
+                auto lookup = findUser(U8(chosenUsername), id, hash, fails);
+                if (lookup == LogInResult::Success){
+                    error = "That username is already taken. Choose another.";
+                }
+                else if (lookup != LogInResult::LogUserNotFound){
+                    error = "Could not check the username. Try again.";
+                }
             }
             if (!error.empty()){
                 wxMessageBox(error, "Check username", wxOK | wxICON_WARNING, this);
