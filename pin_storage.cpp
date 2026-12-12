@@ -57,13 +57,6 @@ LogInResult OpenDB(const std::string& filename){
         return LogInResult::SysDatabaseError;
     }
 
-    result = sqlite3_exec(sqlptr, "CREATE UNIQUE INDEX IF NOT EXISTS unique_users ON passwords(users)", nullptr, nullptr, nullptr);
-    if(result != SQLITE_OK){
-        sqlite3_close(sqlptr);
-        sqlptr = nullptr;
-        return LogInResult::SysDatabaseError;
-    }
-
     return LogInResult::Success; // success
 }
 
