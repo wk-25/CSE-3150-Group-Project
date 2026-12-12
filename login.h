@@ -25,4 +25,4 @@ LogInResult CloseDB();
 
 LogInResult CreateNewAccount(const std::string& user, const std::string& pass, int& userid);
 
-
+LogInResult GetUserID(const std::string& user, int& userid);

@@ -171,3 +171,20 @@ LogInResult updateFailCount(int userid, int failCount){ // update fail count
     }
     return LogInResult::Success;
 }
+
+LogInResult GetUserID(const std::string& user, int& userid){ //ger userid for given username
+    int fail = 0;
+    std::string hash;
+
+    LogInResult result = findUser(user, userid, hash, fail);
+
+    if(result == LogInResult::LogUserNotFound){
+        return LogInResult::LogUserNotFound;
+    }
+
+    if(result == LogInResult::SysDatabaseError){
+        return LogInResult::SysDatabaseError;
+    }
+
+    return LogInResult::Success;
+}
