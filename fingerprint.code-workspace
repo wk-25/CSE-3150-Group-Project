@@ -1,0 +1,6 @@
+{
+  "folders": [
+    { "name": "physical-parts", "path": "physical-parts" },
+    { "name": "repo-root", "path": "." }
+  ]
+}

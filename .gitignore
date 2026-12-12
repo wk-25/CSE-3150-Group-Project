@@ -1,7 +1,25 @@
+# Databases and secrets (the app keeps its databases in the KEY data folder, not the repo)
 *.db
-.DS_Store
 *.sqlite
-data/
+*.sqlite.*
+*.key
+.env
+config.local.*
+
+# Build output and compiled programs
 build/
-KEY-run.*/
+**/build/
 key_gui*
+username_app
+*.exe
+
+# App data / test runs
+data/
+KEY-run.*/
+
+# PlatformIO and editor files
+.pio/
+.vscode/
+**/.gcc-flags.json
+**/.clang_complete
+.DS_Store

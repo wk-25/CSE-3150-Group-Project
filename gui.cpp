@@ -9,6 +9,9 @@
 // Build with SQLCipher (not system SQLite), libsodium and wxWidgets.
 #include "login.h"
 #include "storage.h"
+#include "read.h"
+#include <thread>
+#include <functional>
 #include <cstdlib>
 #include <memory>
 #include <sqlite3.h>
@@ -76,10 +79,15 @@ struct Account {
 class CreateAccountDialog : public wxDialog {
     wxSimplebook* pages;
     wxTextCtrl *username, *password, *confirmation;
-    wxCheckBox* fingerprint;
     wxString chosenUsername;
+    int createdUserId = 0;
 public:
-    wxString CreatedUsername() const { return chosenUsername; }
+    wxString CreatedUsername() const { 
+        return chosenUsername; 
+    }
+    int CreatedUserId() const {
+        return createdUserId;
+    }
     CreateAccountDialog(wxWindow* parent)
         : wxDialog(parent, wxID_ANY, "Create your K.E.Y. account", wxDefaultPosition, wxSize(520, 440), wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER) {
         auto* outer = new wxBoxSizer(wxVERTICAL);
@@ -104,10 +112,8 @@ public:
         t->Add(new wxStaticText(second, wxID_ANY, "Confirm password"), 0, wxLEFT, 16);
         confirmation = new wxTextCtrl(second, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxTE_PASSWORD);
         t->Add(confirmation, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 16);
-        fingerprint = new wxCheckBox(second, wxID_ANY, "I want to set up a fingerprint later");
-        fingerprint->SetLabel("Fingerprint setup (coming later)");
-        fingerprint->Disable();
-        t->Add(fingerprint, 0, wxLEFT | wxRIGHT | wxBOTTOM, 16);
+        t->Add(new wxStaticText(second, wxID_ANY, "After you click Create account, scan your fingerprint on the reader."),
+        0, wxLEFT | wxRIGHT | wxBOTTOM, 16);
         auto* buttons = new wxBoxSizer(wxHORIZONTAL);
         auto* back = new wxButton(second, wxID_ANY, "Back");
         auto* create = new wxButton(second, wxID_ANY, "Create account");
@@ -165,6 +171,7 @@ public:
                 wxMessageBox("Unable to create account. Try again.", "Create account", wxOK | wxICON_WARNING, this);
                 return;
             }
+            createdUserId = userId;
             password->Clear(); confirmation->Clear(); EndModal(wxID_OK);
         });
     }
@@ -178,6 +185,10 @@ class MainFrame : public wxFrame {
     wxStaticText *welcome;
     wxListBox* files;
     sqlite3* filesDb;   // opened by initdb(), closed by MyApp
+    FingerReader reader;
+                             //Talks to the board over USB (only used on the worker thread)
+    bool fingerBusy = false; //true while a fingerprint call is running (touched on the main thread)
+    wxStaticText* fingerStatus; //shows "place finger", "remove finger", errors... on the Login Page
 
     //TODO double check line below
     std::vector<FileInfo> shown;   // listbox row -> file id (a row index is not an id)
@@ -313,6 +324,9 @@ class MainFrame : public wxFrame {
             wxMessageBox("Could not save the complete file.", "Export failed", wxOK | wxICON_ERROR, this);
     }
     void ShowCreateAccount(){
+        if (fingerBusy){
+            return;
+        }
         password->Clear();
         CreateAccountDialog dialog(this);
         if (dialog.ShowModal() != wxID_OK){
@@ -321,9 +335,109 @@ class MainFrame : public wxFrame {
         username->SetValue(dialog.CreatedUsername());
         pages->SetSelection(1);
         password->SetFocus();
-        wxMessageBox("Account created. Log in with your username and password.",
+        wxMessageBox("Account created. Next, scan your fingerprint on the reader.",
         "Account created", wxOK | wxICON_INFORMATION, this);
-    }
+        StartFingerEnroll(dialog.CreatedUserId());
+        }
+        // ======= FINGERPRINT HELPERS ======= 
+        void SetFingerStatus(const wxString& text) {
+            fingerStatus->SetLabel(text);
+            fingerStatus->GetParent()->Layout();
+        }
+        wxString FingerErrorText(const json& reply) {
+            const std::string msg = reply.value("msg", "");
+            if (msg == "timeout") {
+                return "No finger was detected in time.";
+            }
+            if (msg == "image sucks") {
+                return "The finger could not be read clearly. Please place flat and still";
+            }
+            if (msg == "prints did not match") {
+                return "The two scans did not match. Use the same finger both times.";
+            }
+            if (msg == "empty slot") {
+                return "This account already has a fingerprint saved.";
+            }
+            if (msg == "invalid id") {
+                return "This account number is too high for the sensor.";
+            }if (msg == "sensor not found") {
+                return "The sensor is not responding. Check its wires.";
+            }if (msg == "not_connected" || msg == "disconnected" || msg == "no_reply") {
+                return "Fingerprint reader not found. Plug it in and try again.";
+            }
+            return "Fingerprint error: " + FromU8(msg);
+        }
+        PromptCallBack ShowPrompt() {
+            return [this](const std::string& msg) {
+                CallAfter([this, msg]() {
+                    SetFingerStatus("Fingerprint: " + FromU8(msg));
+                });
+            };
+        }
+        
+        void StartFingerJob(std::function<json()> work, std::function<void(const json&)> done){
+            fingerBusy = true;
+            SetFingerStatus("Connecting to the fingerprint reader...");
+            std::thread([this, work, done]() {
+                json reply;
+                if (!reader.isConnected() && !reader.connect()){
+                    reply = json{{"event", "error"}, {"msg", "not_connected"}};
+                }
+                else {
+                    reply = work();
+                }
+                CallAfter([this, done, reply](){
+                    fingerBusy = false;
+                    done(reply);
+                });
+            }).detach();
+        }
+        void StartFingerEnroll(int userId) {
+            StartFingerJob(
+                [this, userId]() { return reader.enroll(userId, ShowPrompt()); },
+                [this](const json& reply) {
+                    if (reply.value("event", "") == "create"){
+                        SetFingerStatus("Fingerprint saved.");
+                        wxMessageBox("Fingerprint saved. Log in with your password, then scan your finger.", "Fingerprint", wxOK | wxICON_INFORMATION, this);
+                }
+                else {
+                    SetFingerStatus("");
+                    wxMessageBox("Fingerprint not saved: " + FingerErrorText(reply) + "\nYou can try again with \"Set up fingerprint\" on the Login page.",
+                    "Fingerprint", wxOK | wxICON_WARNING, this);
+                }
+                password->SetFocus();
+            });    
+        }
+
+        void StartFingerLogin(int userId, const wxString& name) {
+            StartFingerJob([this](){ return reader.check(ShowPrompt()); },
+                            [this, userId, name](const json& reply){
+                                const std::string event = reply.value("event", "");
+                                if (event == "matching print" && reply.value("id", -1) == userId){
+                                    SetFingerStatus("");
+                                    currentAccount = Account{static_cast<AccountId>(userId), name};
+                                    welcome->SetLabel("Signed in as " + name + " - Your files");
+                                    RefreshFiles();
+                                    pages->SetSelection(2);
+                                    Layout();
+                                    return;
+                                }
+                                wxString why;
+                                if (event == "matching print") {
+                                    why = "That fingerprint belongs to a different account.";
+                                }
+                                else if (event == "no match") {
+                                    why = "Fingerprint not recognized";
+                                }
+                                else {
+                                    why = FingerErrorText(reply);
+                                }
+                                SetFingerStatus("");
+                                wxMessageBox(why, "Login failed", wxOK | wxICON_WARNING, this);
+                                password->SetFocus();
+                            });
+        }
+
 public:
     MainFrame(sqlite3* database) : wxFrame(nullptr, wxID_ANY, "K.E.Y. — Keyless Entry for You", wxDefaultPosition, wxSize(740, 560)), filesDb(database) {
         SetMinSize(wxSize(640, 500));
@@ -378,11 +492,16 @@ public:
         l->Add(passwordLabel, 0, wxLEFT, 24);
         password = new wxTextCtrl(login, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxTE_PASSWORD | wxTE_PROCESS_ENTER);
         l->Add(password, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 24);
+        fingerStatus = new wxStaticText(login, wxID_ANY, "");
+        fingerStatus->SetForegroundColour(*wxWHITE);
+        l->Add(fingerStatus, 0, wxLEFT | wxRIGHT | wxBOTTOM, 24);
         auto* signIn = new wxButton(login, wxID_ANY, "Log in");
         auto* signUp = new wxButton(login, wxID_ANY, "Create account");
+        auto* setupFinger = new wxButton(login, wxID_ANY, "Set up fingerprint");
         auto* backHome = new wxButton(login, wxID_ANY, "Back");
         l->Add(signIn, 0, wxALIGN_CENTER | wxBOTTOM, 10);
         l->Add(signUp, 0, wxALIGN_CENTER | wxBOTTOM, 10);
+        l->Add(setupFinger, 0, wxALIGN_CENTER | wxBOTTOM, 10);
         l->Add(backHome, 0, wxALIGN_CENTER);
         l->AddStretchSpacer(1);
         login->SetSizer(l); pages->AddPage(login, "Login");
@@ -410,18 +529,44 @@ public:
         root->Add(pages, 1, wxEXPAND); SetSizer(root); Centre();
         pages->SetSelection(0);
         auto authenticate = [this](wxCommandEvent&) {
+            if (fingerBusy) {
+                return;
+            }
             const auto name = NormalizeUsername(username->GetValue());
             int userId = 0;
             const auto result = CheckLogin(U8(name), U8(password->GetValue()), userId);
             password->Clear();
-            if (result != LogInResult::Success) { wxMessageBox(result == LogInResult::LogAccountLocked ? "Account locked after three failed login attempts." : "Could not log in. Check your username and password.", "Login failed", wxOK | wxICON_WARNING, this); password->SetFocus(); return; }
-            currentAccount = Account{static_cast<AccountId>(userId), name};
-            auto& account = *currentAccount;
-            welcome->SetLabel("Signed in as " + account.username + " — Your files");
-            RefreshFiles(); pages->SetSelection(2); Layout();
+            if (result != LogInResult::Success) { 
+                wxMessageBox(result == LogInResult::LogAccountLocked ? "Account locked after three failed login attempts." : "Could not log in. Check your username and password.", "Login failed", wxOK | wxICON_WARNING, this); password->SetFocus(); 
+                return; 
+            }
+            StartFingerLogin(userId, name);
         };
         signIn->Bind(wxEVT_BUTTON, authenticate); 
         password->Bind(wxEVT_TEXT_ENTER, authenticate);
+        setupFinger->Bind(wxEVT_BUTTON, [this](wxCommandEvent&){
+            if (fingerBusy) {
+                return;
+            }
+            const auto name = NormalizeUsername(username->GetValue());
+            int userId = 0;
+            const auto result = CheckLogin(U8(name), U8(password->GetValue()), userId);
+            password->Clear();
+            if (result != LogInResult::Success) {
+                wxMessageBox("Enter your username and password first, then click Set up fingerprint.", "Set up fingerprint", wxOK | wxICON_WARNING, this);
+                password->SetFocus();
+                return;
+            }
+            StartFingerEnroll(userId);
+        });
+        Bind(wxEVT_CLOSE_WINDOW, [this](wxCloseEvent& e) {
+            if (fingerBusy && e.CanVeto()) {
+                wxMessageBox("Wait for the fingerprint reader to finish (up to 40 seconds).", "K.E.Y", wxOK | wxICON_INFORMATION, this);
+                e.Veto();
+                return;
+            }
+            e.Skip();
+        });
         homeLogin->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { 
             pages->SetSelection(1); username->SetFocus(); 
         });
@@ -459,7 +604,7 @@ public:
         //KEEPS allura.db, data.sqlite and data/ IN ONE!! FOLDER PER COMPUTER, NO MATTER WHERE THE PROGRAM IS STARTED FROM
         //WINDOWS: %APPDATA%\KEY
         //MAC: ~/Library/ApplicationSupport/KEY
-        SetAppName("KEY");
+        SetAppName("STASH");
         const wxString dataFolder = wxStandardPaths::Get().GetUserDataDir();
         if (!wxFileName::Mkdir(dataFolder, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL) && !wxDirExists(dataFolder)){
             wxMessageBox("Could not create the data folder:\n" + dataFolder, "K.E.Y", wxOK | wxICON_ERROR);
