@@ -1,5 +1,4 @@
 # Databases and secrets (the app keeps its databases in the KEY data folder, not the repo)
-*.db
 *.sqlite
 *.sqlite.*
 *.key
