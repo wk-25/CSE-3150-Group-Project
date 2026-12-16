@@ -66,6 +66,15 @@ wxString PasswordError(const wxString& password) {
             return "Could not validate the password.";
     }
 }
+void ApplyTheme(wxWindow* win, const wxColour& bg, const wxColour& fg) {
+    for (wxWindow* child : win->GetChildren()) {
+        if (wxDynamicCast(child, wxPanel) || wxDynamicCast(child, wxSimplebook))
+            child->SetBackgroundColour(bg);
+        else if (wxDynamicCast(child, wxStaticText))
+            child->SetForegroundColour(fg);
+        ApplyTheme(child, bg, fg);
+    }
+}
 struct StoredFile {
     wxString name;
     std::vector<unsigned char> bytes;
@@ -122,7 +131,9 @@ public:
         second->SetSizer(t); pages->AddPage(second, "Password");
         outer->Add(pages, 1, wxEXPAND);
         outer->Add(CreateButtonSizer(wxCANCEL), 0, wxALIGN_RIGHT | wxALL, 12);
-        SetSizerAndFit(outer); CentreOnParent();
+        SetBackgroundColour(wxColour(230, 242, 255));
+        ApplyTheme(this, wxColour(230, 242, 255), wxColour(30, 58, 95));
+        SetSizerAndFit(outer); CentreOnParent();        
         next->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
             chosenUsername = NormalizeUsername(username->GetValue());
             auto error = UsernameError(chosenUsername);
@@ -448,6 +459,7 @@ public:
         notice->SetForegroundColour(wxColour(30, 58, 95));
         root->Add(notice, 0, wxALL, 12);
         pages = new wxSimplebook(this);
+        
 
         auto* home = new wxPanel(pages); home->SetBackgroundColour(wxColour(230, 242, 255));
         auto* h = new wxBoxSizer(wxVERTICAL);
@@ -458,19 +470,19 @@ public:
         title->SetFont(title->GetFont().Scaled(1.7).Bold());
         h->AddStretchSpacer(1);
         h->Add(title, 0, wxALIGN_CENTER | wxLEFT | wxRIGHT | wxBOTTOM, 18);
-        wxFileName logoFIle(wxStandardPaths::Get().GetExecutablePath());
+        wxFileName logoFile(wxStandardPaths::Get().GetExecutablePath());
         logoFile.SetFullName("SafeLogo.png");
         wxImage logo;
         if (logoFile.FileExists() && logo.LoadFile(logoFile.GetFullPath(), wxBITMAP_TYPE_PNG)) {
             const int logoHeight = 200;
             const int logoWidth = logo.GetWidth() * logoHeight / logo.GetHeight();
-            logo.Rescale(logoWidth, logoHeight, wxIMAGE_QUALITY_HGIH);
-            h->Add(new wxStaticBitmap(home, wxID_ANY, wxBitmap(logo)) 0, wxALIGN_CENTER | wxALL, 12);
+            logo.Rescale(logoWidth, logoHeight, wxIMAGE_QUALITY_HIGH);
+            h->Add(new wxStaticBitmap(home, wxID_ANY, wxBitmap(logo)), 0, wxALIGN_CENTER | wxALL, 12);
         } else {
             auto* picturePlaceholder = new wxStaticText(home, wxID_ANY, "S.A.F.E.", wxDefaultPosition, wxSize(300, 150), wxALIGN_CENTER);
             picturePlaceholder->SetBackgroundColour(wxColour(220, 235, 250));
             picturePlaceholder->SetForegroundColour(wxColour(35, 65, 100));
-            h->add(picturePlaceholder, 0, wxALIGN_CENTER | wxALL, 12);
+            h->Add(picturePlaceholder, 0, wxALIGN_CENTER | wxALL, 12);
         }
         auto* prompt = new wxStaticText(home, wxID_ANY, "I want to...",
             wxDefaultPosition, wxDefaultSize, wxALIGN_CENTER);
@@ -515,7 +527,9 @@ public:
         l->AddStretchSpacer(1);
         login->SetSizer(l); pages->AddPage(login, "Login");
         auto* dashboard = new wxPanel(pages); auto* d = new wxBoxSizer(wxVERTICAL);
+        dashboard->SetBackgroundColour(wxColour(230, 242, 255));
         welcome = new wxStaticText(dashboard, wxID_ANY, "Your files");
+        welcome->SetForegroundColour(wxColour(30, 58, 95));
         welcome->SetFont(welcome->GetFont().Scaled(1.4).Bold()); d->Add(welcome, 0, wxALL, 16);
         files = new wxListBox(dashboard, wxID_ANY); d->Add(files, 1, wxEXPAND | wxLEFT | wxRIGHT, 16);
         auto* selectionActions = new wxBoxSizer(wxHORIZONTAL);
@@ -608,6 +622,9 @@ class MyApp : public wxApp {
     sqlite3* filesDb = nullptr;
 public:
     bool OnInit() override {
+        #if wxCHECK_VERSION(3, 3, 0)
+        SetAppearance(Appearance::Light);   // Dark Mode would make native buttons/text boxes white-on-dark
+        #endif
         wxInitAllImageHandlers();
 
         //KEEPS allura.db, data.sqlite and data/ IN ONE!! FOLDER PER COMPUTER, NO MATTER WHERE THE PROGRAM IS STARTED FROM
