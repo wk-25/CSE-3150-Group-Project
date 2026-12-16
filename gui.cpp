@@ -458,11 +458,20 @@ public:
         title->SetFont(title->GetFont().Scaled(1.7).Bold());
         h->AddStretchSpacer(1);
         h->Add(title, 0, wxALIGN_CENTER | wxLEFT | wxRIGHT | wxBOTTOM, 18);
-        auto* picturePlaceholder = new wxStaticText(home, wxID_ANY, "Picture goes here",
-            wxDefaultPosition, wxSize(300, 150), wxALIGN_CENTER);
-        picturePlaceholder->SetBackgroundColour(wxColour(220, 235, 250));
-        picturePlaceholder->SetForegroundColour(wxColour(35, 65, 100));
-        h->Add(picturePlaceholder, 0, wxALIGN_CENTER | wxALL, 12);
+        wxFileName logoFIle(wxStandardPaths::Get().GetExecutablePath());
+        logoFile.SetFullName("SafeLogo.png");
+        wxImage logo;
+        if (logoFile.FileExists() && logo.LoadFile(logoFile.GetFullPath(), wxBITMAP_TYPE_PNG)) {
+            const int logoHeight = 200;
+            const int logoWidth = logo.GetWidth() * logoHeight / logo.GetHeight();
+            logo.Rescale(logoWidth, logoHeight, wxIMAGE_QUALITY_HGIH);
+            h->Add(new wxStaticBitmap(home, wxID_ANY, wxBitmap(logo)) 0, wxALIGN_CENTER | wxALL, 12);
+        } else {
+            auto* picturePlaceholder = new wxStaticText(home, wxID_ANY, "S.A.F.E.", wxDefaultPosition, wxSize(300, 150), wxALIGN_CENTER);
+            picturePlaceholder->SetBackgroundColour(wxColour(220, 235, 250));
+            picturePlaceholder->SetForegroundColour(wxColour(35, 65, 100));
+            h->add(picturePlaceholder, 0, wxALIGN_CENTER | wxALL, 12);
+        }
         auto* prompt = new wxStaticText(home, wxID_ANY, "I want to...",
             wxDefaultPosition, wxDefaultSize, wxALIGN_CENTER);
         prompt->SetForegroundColour(wxColour(30, 58, 95));

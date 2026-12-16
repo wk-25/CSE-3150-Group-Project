@@ -52,6 +52,9 @@ if(SODIUM_FOUND AND SQLCIPHER_FOUND AND wxWidgets_FOUND)
     target_link_libraries(safe_gui PRIVATE reader ${wxWidgets_LIBRARIES}
                           ${SODIUM_LIBRARIES} ${SQLCIPHER_LIBRARIES} Threads::Threads)
     target_compile_definitions(safe_gui PRIVATE SQLITE_HAS_CODEC)
+    add_custom_command(TARGET safe_gui POST_BUILD 
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${CMAKE_SOURCE_DIR}/SafeLogo.png $<TARGET_FILE_DIR:safe_gui>)
 else()
     message(STATUS "wxWidgets, libsodium or sqlcipher not found: skipping 'safe_gui'")
 endif()
