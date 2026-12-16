@@ -31,7 +31,7 @@
 
 sqlite3* initdb(); //creates table in data.sqlite
 
-namespace key {
+namespace safe {
 using AccountId = std::uint64_t;
 constexpr size_t FileLimit = 25 * 1024 * 1024;
 constexpr size_t TotalLimit = 100 * 1024 * 1024;
@@ -89,7 +89,7 @@ public:
         return createdUserId;
     }
     CreateAccountDialog(wxWindow* parent)
-        : wxDialog(parent, wxID_ANY, "Create your K.E.Y. account", wxDefaultPosition, wxSize(520, 440), wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER) {
+        : wxDialog(parent, wxID_ANY, "Create your S.A.F.E. account", wxDefaultPosition, wxSize(520, 440), wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER) {
         auto* outer = new wxBoxSizer(wxVERTICAL);
         pages = new wxSimplebook(this);
         auto* first = new wxPanel(pages);
@@ -439,7 +439,7 @@ class MainFrame : public wxFrame {
         }
 
 public:
-    MainFrame(sqlite3* database) : wxFrame(nullptr, wxID_ANY, "K.E.Y. — Keyless Entry for You", wxDefaultPosition, wxSize(740, 560)), filesDb(database) {
+    MainFrame(sqlite3* database) : wxFrame(nullptr, wxID_ANY, "S.A.F.E. - Secure Access File Encryption", wxDefaultPosition, wxSize(740, 560)), filesDb(database) {
         SetMinSize(wxSize(640, 500));
         const wxColour blue(35, 105, 185);
         SetBackgroundColour(blue);
@@ -452,7 +452,7 @@ public:
         auto* home = new wxPanel(pages); home->SetBackgroundColour(blue);
         auto* h = new wxBoxSizer(wxVERTICAL);
         auto* title = new wxStaticText(home, wxID_ANY,
-            "Welcome to K.E.Y.\nYour secure and safe storing system.",
+            "Welcome to S.A.F.E.\nYour secure and safe storing system.",
             wxDefaultPosition, wxDefaultSize, wxALIGN_CENTER);
         title->SetForegroundColour(*wxWHITE);
         title->SetFont(title->GetFont().Scaled(1.7).Bold());
@@ -561,7 +561,7 @@ public:
         });
         Bind(wxEVT_CLOSE_WINDOW, [this](wxCloseEvent& e) {
             if (fingerBusy && e.CanVeto()) {
-                wxMessageBox("Wait for the fingerprint reader to finish (up to 40 seconds).", "K.E.Y", wxOK | wxICON_INFORMATION, this);
+                wxMessageBox("Wait for the fingerprint reader to finish (up to 40 seconds).", "S.A.F.E.", wxOK | wxICON_INFORMATION, this);
                 e.Veto();
                 return;
             }
@@ -592,7 +592,7 @@ public:
         });
     }
 };
-} // namespace key
+} // namespace safe
 
 class MyApp : public wxApp {
     //nullptr ensures pointer does not point to a past garbage value
@@ -602,32 +602,32 @@ public:
         wxInitAllImageHandlers();
 
         //KEEPS allura.db, data.sqlite and data/ IN ONE!! FOLDER PER COMPUTER, NO MATTER WHERE THE PROGRAM IS STARTED FROM
-        //WINDOWS: %APPDATA%\KEY
-        //MAC: ~/Library/ApplicationSupport/KEY
-        SetAppName("STASH");
+        //WINDOWS: %APPDATA%\SAFE
+        //MAC: ~/Library/ApplicationSupport/SAFE
+        SetAppName("SAFE");
         const wxString dataFolder = wxStandardPaths::Get().GetUserDataDir();
         if (!wxFileName::Mkdir(dataFolder, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL) && !wxDirExists(dataFolder)){
-            wxMessageBox("Could not create the data folder:\n" + dataFolder, "K.E.Y", wxOK | wxICON_ERROR);
+            wxMessageBox("Could not create the data folder:\n" + dataFolder, "S.A.F.E.", wxOK | wxICON_ERROR);
             return false;
         }
         wxSetWorkingDirectory(dataFolder);  //OpenDB, initdb and files_api ALL USE THIS FOLDER NOW
         const auto result = OpenDB("allura.db");  //THE ENCRYPTED LOGIN DATABASE
 
         if (result != LogInResult::Success){ 
-            wxMessageBox(result == LogInResult::SysKeyNotSet ? "Set DATABASE_KEY before starting K.E.Y." :
+            wxMessageBox(result == LogInResult::SysKeyNotSet ? "Set DATABASE_KEY before starting S.A.F.E." :
             "Could not open the encrypted credential database. Check the database key and file access.",
-            "K.E.Y.", wxOK | wxICON_ERROR);
+            "S.A.F.E.", wxOK | wxICON_ERROR);
             return false;
         }
         //WILLS FILE DATABASE (data.sqlite + data/folder)
         filesDb = initdb();
         if (!filesDb){
             CloseDB(); //CLOSES allura.db SINCE WE ARE QUITTING
-            wxMessageBox("Could not open the file database", "K.E.Y", wxOK | wxICON_ERROR);
+            wxMessageBox("Could not open the file database", "S.A.F.E.", wxOK | wxICON_ERROR);
             return false;
         }
         //WHEN EVERYTHING IS OPENED SO SHOW IT ON MAIN WINDOW
-        (new key::MainFrame(filesDb))->Show();
+        (new safe::MainFrame(filesDb))->Show();
         return true;
     }
     //WHEN THE APP CLOSES YOU CLOSE BOTH DATABASES

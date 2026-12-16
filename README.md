@@ -30,9 +30,9 @@
 #
 #   initdb.cpp - Will i think?
 #
-#   key_gui - executable file unimportant
+#   safe_gui - executable file unimportant
 #
-#   key_gui_updated - executable file unimportant
+#   safe_gui_updated - executable file unimportant
 #
 #   login.h - Allura's headerfile for auth.cpp
 #
@@ -47,5 +47,3 @@
 #   storage.h - Allura's header file for pin_storage.cpp and database.
 #
 #   test.cpp - Allura's ignore this it was to open my db a while ago its unimportant
-#
-#   username_app - WHAT IS THIS PLS SPEAK UP ON WHO USES THIS

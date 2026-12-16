@@ -1,4 +1,4 @@
-# Databases and secrets (the app keeps its databases in the KEY data folder, not the repo)
+# Databases and secrets (the app keeps its databases in the SAFE data folder, not the repo)
 *.sqlite
 *.sqlite.*
 *.key
@@ -8,13 +8,12 @@ config.local.*
 # Build output and compiled programs
 build/
 **/build/
-key_gui*
+safe_gui*
 username_app
 *.exe
 
 # App data / test runs
 data/
-KEY-run.*/
 
 # PlatformIO and editor files
 .pio/

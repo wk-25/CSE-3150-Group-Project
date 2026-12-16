@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.14)
-project(key_project CXX)
+project(safe_project CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -46,12 +46,12 @@ endif()
 # files_api.cpp is NOT listed here because gui.cpp #includes it
 if(SODIUM_FOUND AND SQLCIPHER_FOUND AND wxWidgets_FOUND)
     include(${wxWidgets_USE_FILE})
-    add_executable(key_gui gui.cpp auth.cpp pin_storage.cpp initdb.cpp)
-    target_include_directories(key_gui PRIVATE ${SODIUM_INCLUDE_DIRS} ${SQLCIPHER_INCLUDE_DIRS})
-    target_link_directories(key_gui PRIVATE ${SODIUM_LIBRARY_DIRS} ${SQLCIPHER_LIBRARY_DIRS})
-    target_link_libraries(key_gui PRIVATE reader ${wxWidgets_LIBRARIES}
+    add_executable(safe_gui gui.cpp auth.cpp pin_storage.cpp initdb.cpp)
+    target_include_directories(safe_gui PRIVATE ${SODIUM_INCLUDE_DIRS} ${SQLCIPHER_INCLUDE_DIRS})
+    target_link_directories(safe_gui PRIVATE ${SODIUM_LIBRARY_DIRS} ${SQLCIPHER_LIBRARY_DIRS})
+    target_link_libraries(safe_gui PRIVATE reader ${wxWidgets_LIBRARIES}
                           ${SODIUM_LIBRARIES} ${SQLCIPHER_LIBRARIES} Threads::Threads)
-    target_compile_definitions(key_gui PRIVATE SQLITE_HAS_CODEC)
+    target_compile_definitions(safe_gui PRIVATE SQLITE_HAS_CODEC)
 else()
-    message(STATUS "wxWidgets, libsodium or sqlcipher not found: skipping 'key_gui'")
+    message(STATUS "wxWidgets, libsodium or sqlcipher not found: skipping 'safe_gui'")
 endif()
