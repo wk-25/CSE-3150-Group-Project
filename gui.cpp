@@ -442,19 +442,19 @@ public:
     MainFrame(sqlite3* database) : wxFrame(nullptr, wxID_ANY, "S.A.F.E. - Secure Access File Encryption", wxDefaultPosition, wxSize(740, 560)), filesDb(database) {
         SetMinSize(wxSize(640, 500));
         const wxColour blue(35, 105, 185);
-        SetBackgroundColour(blue);
+        SetBackgroundColour(wxColour(230, 242, 255));
         auto* root = new wxBoxSizer(wxVERTICAL);
         auto* notice = new wxStaticText(this, wxID_ANY, "Accounts and files are saved locally. Stored files are unencrypted.");
-        notice->SetForegroundColour(*wxWHITE);
+        notice->SetForegroundColour(wxColour(30, 58, 95));
         root->Add(notice, 0, wxALL, 12);
         pages = new wxSimplebook(this);
 
-        auto* home = new wxPanel(pages); home->SetBackgroundColour(blue);
+        auto* home = new wxPanel(pages); home->SetBackgroundColour(wxColour(230, 242, 255));
         auto* h = new wxBoxSizer(wxVERTICAL);
         auto* title = new wxStaticText(home, wxID_ANY,
             "Welcome to S.A.F.E.\nYour secure and safe storing system.",
             wxDefaultPosition, wxDefaultSize, wxALIGN_CENTER);
-        title->SetForegroundColour(*wxWHITE);
+        title->SetForegroundColour(wxColour(30, 58, 95));
         title->SetFont(title->GetFont().Scaled(1.7).Bold());
         h->AddStretchSpacer(1);
         h->Add(title, 0, wxALIGN_CENTER | wxLEFT | wxRIGHT | wxBOTTOM, 18);
@@ -465,7 +465,7 @@ public:
         h->Add(picturePlaceholder, 0, wxALIGN_CENTER | wxALL, 12);
         auto* prompt = new wxStaticText(home, wxID_ANY, "I want to...",
             wxDefaultPosition, wxDefaultSize, wxALIGN_CENTER);
-        prompt->SetForegroundColour(*wxWHITE);
+        prompt->SetForegroundColour(wxColour(30, 58, 95));
         h->Add(prompt, 0, wxALIGN_CENTER | wxALL, 12);
         homeCreate = new wxButton(home, wxID_ANY, "Create account");
         homeLogin = new wxButton(home, wxID_ANY, "Log in");
@@ -476,24 +476,24 @@ public:
         pages->AddPage(home, "Home");
 
         auto* login = new wxPanel(pages); 
-        login->SetBackgroundColour(blue);
+        login->SetBackgroundColour(wxColour(230, 242, 255));
         auto* l = new wxBoxSizer(wxVERTICAL);
         auto* loginTitle = new wxStaticText(login, wxID_ANY, "Log in", wxDefaultPosition, wxDefaultSize, wxALIGN_CENTER);
-        loginTitle->SetForegroundColour(*wxWHITE);
+        loginTitle->SetForegroundColour(wxColour(30, 58, 95));
         loginTitle->SetFont(loginTitle->GetFont().Scaled(1.5).Bold());
         l->AddStretchSpacer(1);
         l->Add(loginTitle, 0, wxALIGN_CENTER | wxBOTTOM, 20);
         auto* usernameLabel = new wxStaticText(login, wxID_ANY, "Username");
-        usernameLabel->SetForegroundColour(*wxWHITE);
+        usernameLabel->SetForegroundColour(wxColour(30, 58, 95));
         l->Add(usernameLabel, 0, wxLEFT, 24);
         username = new wxTextCtrl(login, wxID_ANY); l->Add(username, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 24);
         auto* passwordLabel = new wxStaticText(login, wxID_ANY, "Password");
-        passwordLabel->SetForegroundColour(*wxWHITE);
+        passwordLabel->SetForegroundColour(wxColour(30, 58, 95));
         l->Add(passwordLabel, 0, wxLEFT, 24);
         password = new wxTextCtrl(login, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxTE_PASSWORD | wxTE_PROCESS_ENTER);
         l->Add(password, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 24);
         fingerStatus = new wxStaticText(login, wxID_ANY, "");
-        fingerStatus->SetForegroundColour(*wxWHITE);
+        fingerStatus->SetForegroundColour(wxColour(30, 58, 95));
         l->Add(fingerStatus, 0, wxLEFT | wxRIGHT | wxBOTTOM, 24);
         auto* signIn = new wxButton(login, wxID_ANY, "Log in");
         auto* signUp = new wxButton(login, wxID_ANY, "Create account");
