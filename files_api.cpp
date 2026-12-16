@@ -1,4 +1,5 @@
 #include <sqlite3.h>
+#include "file_encrypt.cpp"
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -6,7 +7,8 @@
 #include <vector>
 #include <cstddef>
 #include <cstdint>
-
+#include "storage.h"
+#include "login.h"
 
 using namespace std;
 
@@ -89,11 +91,15 @@ optional<int> store_file(sqlite3* db, uint64_t owner_id, const string& file_name
     auto id = insert_file(db, owner_id, file_name, file_type, data.size(), "");
     if (!id) { undo(); return nullopt; }
 
+    //only encrypted bytes ever touch the disk (file_size above stays the real size)
+    const auto sealed = encrypt_bytes(data, owner_id, *id);
+    if (!sealed) { undo(); return nullopt; }
+
     //path for the file
     string path = (DATA_DIR / to_string(*id)).string();
     ofstream out(path, ios::binary);
     //writes data to the file
-    out.write(reinterpret_cast<const char*>(data.data()), static_cast<streamsize>(data.size()));
+    out.write(reinterpret_cast<const char*>(sealed->data()), static_cast<streamsize>(sealed->size()));
     out.close();
     if (!out || !update_path(db, *id, path)) {
         filesystem::remove(path, ec);
@@ -119,7 +125,8 @@ std::optional<vector<unsigned char>> load_file(sqlite3* db, uint64_t owner_id,
 
     ifstream in(*path, std::ios::binary);
     if (!in) return nullopt;
-    return std::vector<unsigned char>(std::istreambuf_iterator<char>(in), {});
+    const std::vector<unsigned char> sealed(std::istreambuf_iterator<char>(in), {});
+    return decrypt_bytes(sealed, owner_id, file_id);
 }
 
 //Returns a list of files belonging to a user

@@ -21,6 +21,7 @@
 #   credentials.sqlite - WHAT IS THIS PLS SPEAK UP ON WHO USES THIS
 #
 #   data.sqlite - WHAT IS THIS PLS SPEAK UP ON WHO USES THIS
+## Hi! datalsqlite is to
 #
 #   data.sqlite.before-reset - WHAT IS THIS PLS SPEAK UP ON WHO USES THIS ## SHOW YOURSELF!!!!! ##
 #
